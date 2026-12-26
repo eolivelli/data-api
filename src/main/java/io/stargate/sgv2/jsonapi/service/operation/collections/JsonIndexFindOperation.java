@@ -233,22 +233,24 @@ public record JsonIndexFindOperation(
             waitForRefresh);
 
     if (sorted) {
-      return findSorted(requestContext, queryExecutor, statement);
+      return JsonIndexRetries.retrying(() -> findSorted(requestContext, queryExecutor, statement));
     }
-    return findDocument(
-        requestContext,
-        queryExecutor,
-        List.of(statement),
-        pageState,
-        pageSize,
-        readDocument,
-        objectMapper,
-        projection,
-        limit,
-        false,
-        commandContext.requestContext().tenant(),
-        commandContext.commandName(),
-        commandContext.jsonProcessingMetricsReporter());
+    return JsonIndexRetries.retrying(
+        () ->
+            findDocument(
+                requestContext,
+                queryExecutor,
+                List.of(statement),
+                pageState,
+                pageSize,
+                readDocument,
+                objectMapper,
+                projection,
+                limit,
+                false,
+                commandContext.requestContext().tenant(),
+                commandContext.commandName(),
+                commandContext.jsonProcessingMetricsReporter()));
   }
 
   /**

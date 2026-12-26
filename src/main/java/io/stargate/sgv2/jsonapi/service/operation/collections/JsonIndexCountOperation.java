@@ -43,7 +43,8 @@ public record JsonIndexCountOperation(
                 waitForRefresh)
             .setPageSize(pageSize);
 
-    return countDocumentsByKey(requestContext, queryExecutor, statement)
+    return JsonIndexRetries.retrying(
+            () -> countDocumentsByKey(requestContext, queryExecutor, statement))
         .map(
             counted -> {
               boolean moreData = limit >= 0 && counted.count() > limit;

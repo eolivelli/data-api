@@ -1,0 +1,74 @@
+package io.stargate.sgv2.jsonapi.service.operation.collections;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+
+import com.datastax.oss.driver.api.core.ConsistencyLevel;
+import com.datastax.oss.driver.api.core.metadata.Node;
+import com.datastax.oss.driver.api.core.servererrors.ReadFailureException;
+import io.smallrye.mutiny.Uni;
+import java.net.InetAddress;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Test;
+
+public class JsonIndexRetriesTest {
+
+  private static ReadFailureException readFailure(Integer... reasons) {
+    var byNode = new java.util.HashMap<InetAddress, Integer>();
+    for (int i = 0; i < reasons.length; i++) {
+      byNode.put(InetAddress.getLoopbackAddress(), reasons[i]);
+    }
+    return new ReadFailureException(
+        mock(Node.class), ConsistencyLevel.LOCAL_QUORUM, 0, 1, reasons.length, false, byNode);
+  }
+
+  @Test
+  public void buildInProgressAndOverloadedAreRetryable() {
+    assertThat(JsonIndexRetries.isRetryable(readFailure(503))).isTrue();
+    assertThat(JsonIndexRetries.isRetryable(readFailure(505))).isTrue();
+    assertThat(JsonIndexRetries.isRetryable(new CompletionException(readFailure(503)))).isTrue();
+  }
+
+  @Test
+  public void otherFailuresAreNot() {
+    assertThat(JsonIndexRetries.isRetryable(readFailure(6))).isFalse();
+    assertThat(JsonIndexRetries.isRetryable(readFailure(506))).isFalse();
+    assertThat(JsonIndexRetries.isRetryable(readFailure(507))).isFalse();
+    assertThat(JsonIndexRetries.isRetryable(readFailure(0))).isFalse();
+    assertThat(JsonIndexRetries.isRetryable(readFailure())).isFalse();
+    assertThat(JsonIndexRetries.isRetryable(new IllegalStateException("x"))).isFalse();
+  }
+
+  @Test
+  public void readIsRunAgainUntilItAnswers() {
+    var calls = new AtomicInteger();
+    String answer =
+        JsonIndexRetries.retrying(
+                () ->
+                    calls.incrementAndGet() < 3
+                        ? Uni.createFrom().<String>failure(readFailure(503))
+                        : Uni.createFrom().item("ok"))
+            .await()
+            .indefinitely();
+    assertThat(answer).isEqualTo("ok");
+    assertThat(calls.get()).isEqualTo(3);
+  }
+
+  @Test
+  public void otherFailureIsNotRunAgain() {
+    var calls = new AtomicInteger();
+    assertThatThrownBy(
+            () ->
+                JsonIndexRetries.retrying(
+                        () -> {
+                          calls.incrementAndGet();
+                          return Uni.createFrom().<String>failure(readFailure(506));
+                        })
+                    .await()
+                    .indefinitely())
+        .isInstanceOf(ReadFailureException.class);
+    assertThat(calls.get()).isEqualTo(1);
+  }
+}
