@@ -19,6 +19,7 @@ import io.stargate.sgv2.jsonapi.service.schema.SimilarityFunction;
 import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionSchemaObject;
 import io.stargate.sgv2.jsonapi.service.schema.collections.JsonIndexCollectionSchema;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
@@ -31,10 +32,12 @@ import java.util.function.Supplier;
  * <p>Not done yet: the limits on collections and indexes of the database, the comparison of the
  * options with those of an existing collection.
  *
+ * @param sortPaths the paths the index can sort on
  * @param definition the operation for a super shredding collection with the same options, used for
  *     the table comment, which has the same form with the backend added
  */
-public record CreateJsonIndexCollectionOperation(CreateCollectionOperation definition)
+public record CreateJsonIndexCollectionOperation(
+    List<String> sortPaths, CreateCollectionOperation definition)
     implements Operation<CollectionSchemaObject> {
 
   private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
@@ -69,7 +72,9 @@ public record CreateJsonIndexCollectionOperation(CreateCollectionOperation defin
                         SchemaException.Code.EXISTING_TABLE_NOT_DATA_API_COLLECTION.get(
                             Map.of("tableName", cqlIdentifierToMessageString(table))));
               }
-              if (existing != null && !sameSettings(requestContext, existing, comment)) {
+              if (existing != null
+                  && (!sameSettings(requestContext, existing, comment)
+                      || !sameSortPaths(existing))) {
                 return Uni.createFrom()
                     .failure(
                         SchemaException.Code.EXISTING_COLLECTION_DIFFERENT_SETTINGS.get(
@@ -86,9 +91,16 @@ public record CreateJsonIndexCollectionOperation(CreateCollectionOperation defin
         .flatMap(
             ignored ->
                 queryExecutor.executeCreateSchemaChange(
-                    requestContext, JsonIndexCollectionSchema.createIndex(keyspace, table)))
+                    requestContext,
+                    JsonIndexCollectionSchema.createIndex(keyspace, table, sortPaths)))
         .flatMap(ignored -> awaitQueryable(requestContext, queryExecutor, keyspace, table))
         .map(ignored -> new SchemaChangeResult(true));
+  }
+
+  /** A table without its index is a creation that stopped half way: this one completes it. */
+  private boolean sameSortPaths(TableMetadata existing) {
+    List<String> existingPaths = JsonIndexCollectionSchema.sortPaths(existing);
+    return existingPaths == null || existingPaths.equals(sortPaths);
   }
 
   /** Whether the collection that exists has the options of this command. */

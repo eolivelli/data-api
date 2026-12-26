@@ -14,6 +14,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.stargate.sgv2.jsonapi.config.constants.TableCommentConstants;
 import io.stargate.sgv2.jsonapi.service.schema.collections.spec.SuperShreddingMetadata;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -133,21 +134,55 @@ public final class JsonIndexCollectionSchema {
         .build();
   }
 
-  /** {@code id_format} makes the index order {@code _id} by value, for ranges on it. */
-  public static SimpleStatement createIndex(CqlIdentifier keyspace, CqlIdentifier table) {
+  /** Option of the index with its sort paths, separated by commas. */
+  public static final String SORT_PATHS_OPTION = "sort_paths";
+
+  /** The most sort paths an index accepts. */
+  public static final int MAX_SORT_PATHS = 64;
+
+  /**
+   * {@code id_format} makes the index order {@code _id} by value, for ranges and sorts on it.
+   *
+   * @param sortPaths the paths a sort can run on in the index, in the escaped form of the Data API
+   */
+  public static SimpleStatement createIndex(
+      CqlIdentifier keyspace, CqlIdentifier table, List<String> sortPaths) {
+    String options = "'id_format': 'data_api'";
+    if (!sortPaths.isEmpty()) {
+      options +=
+          ", '%s': '%s'"
+              .formatted(SORT_PATHS_OPTION, String.join(", ", sortPaths).replace("'", "''"));
+    }
     return SimpleStatement.newInstance(
-        "CREATE CUSTOM INDEX IF NOT EXISTS %s ON %s.%s (%s) USING '%s' WITH OPTIONS = {'id_format': 'data_api'}"
+        "CREATE CUSTOM INDEX IF NOT EXISTS %s ON %s.%s (%s) USING '%s' WITH OPTIONS = {%s}"
             .formatted(
                 indexName(table).asCql(false),
                 keyspace.asCql(false),
                 table.asCql(false),
                 SuperShreddingMetadata.Identifiers.DOC_JSON.asCql(false),
-                INDEX_CLASS));
+                INDEX_CLASS,
+                options));
+  }
+
+  /**
+   * The sort paths of the index of the collection, read from the schema; null when the table has no
+   * index yet.
+   */
+  public static List<String> sortPaths(TableMetadata table) {
+    var index = table.getIndexes().get(indexName(table.getName()));
+    if (index == null) {
+      return null;
+    }
+    String paths = index.getOptions().get(SORT_PATHS_OPTION);
+    if (paths == null || paths.isBlank()) {
+      return List.of();
+    }
+    return Arrays.stream(paths.split(",")).map(String::trim).toList();
   }
 
   /** The statements that create a collection, in the order to run them. */
   public static List<SimpleStatement> createStatements(
-      CqlIdentifier keyspace, CqlIdentifier table, String comment) {
-    return List.of(createTable(keyspace, table, comment), createIndex(keyspace, table));
+      CqlIdentifier keyspace, CqlIdentifier table, String comment, List<String> sortPaths) {
+    return List.of(createTable(keyspace, table, comment), createIndex(keyspace, table, sortPaths));
   }
 }

@@ -69,7 +69,25 @@ public record CreateCollectionCommand(
               description =
                   "Optional configuration defining if and how to support use of 'rerank' field",
               type = SchemaType.OBJECT)
-          RerankDesc rerank) {
+          RerankDesc rerank,
+      // -----
+      @Valid
+          @JsonInclude(JsonInclude.Include.NON_NULL)
+          @Nullable
+          @Schema(
+              description =
+                  "Optional sort configuration, for collections of the JSON index backend only",
+              type = SchemaType.OBJECT)
+          SortDesc sort) {
+
+    /** The paths a sort can run on in the index of a JSON index collection. */
+    public record SortDesc(
+        @Schema(
+                description = "Paths of the fields the index can sort on",
+                type = SchemaType.ARRAY,
+                implementation = String.class)
+            @Nullable
+            List<String> paths) {}
 
     /** --- */
     public record DocIdDesc(

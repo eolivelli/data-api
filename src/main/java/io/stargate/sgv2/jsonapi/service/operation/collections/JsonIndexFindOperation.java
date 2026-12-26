@@ -20,6 +20,7 @@ import io.stargate.sgv2.jsonapi.api.model.command.clause.sort.SortClause;
 import io.stargate.sgv2.jsonapi.api.model.command.clause.update.SetOperation;
 import io.stargate.sgv2.jsonapi.api.request.RequestContext;
 import io.stargate.sgv2.jsonapi.config.OperationsConfig;
+import io.stargate.sgv2.jsonapi.config.constants.DocumentConstants;
 import io.stargate.sgv2.jsonapi.exception.SortException;
 import io.stargate.sgv2.jsonapi.service.cqldriver.executor.QueryExecutor;
 import io.stargate.sgv2.jsonapi.service.operation.ReadOperationPage;
@@ -44,13 +45,14 @@ import java.util.function.Supplier;
  * Finds documents of a collection of the JSON index backend: the filter goes to the index in an
  * {@code expr}, a condition on {@code _id} to the partition key.
  *
- * <p>A sort is done here, in memory, over all the documents that match, up to {@code
- * maxSortReadLimit}, as for a super shredding collection: the index does not sort yet. When it
- * does, a sort on declared paths can go into the expression, and only this class changes.
+ * <p>A sort runs in the index when {@code sortInIndex} is set and every path of the sort is a sort
+ * path of the collection or {@code _id}. Otherwise it is done here, in memory, over all the
+ * documents that match, up to {@code maxSortReadLimit}, as for a super shredding collection.
  *
  * @param orderBy null for an unsorted read
  * @param waitForRefresh the read is the first step of a write by filter: it must see the writes
  *     acknowledged before it
+ * @param sortInIndex whether a sort may run in the index; such a read does not wait for the refresh
  */
 public record JsonIndexFindOperation(
     CommandContext<CollectionSchemaObject> commandContext,
@@ -66,7 +68,8 @@ public record JsonIndexFindOperation(
     int maxSortReadLimit,
     boolean singleResponse,
     boolean includeSortVector,
-    boolean waitForRefresh)
+    boolean waitForRefresh,
+    boolean sortInIndex)
     implements CollectionReadOperation, CollectionDocumentFinder {
 
   public static JsonIndexFindOperation unsorted(
@@ -93,6 +96,7 @@ public record JsonIndexFindOperation(
         0,
         singleResponse,
         false,
+        false,
         false);
   }
 
@@ -106,7 +110,8 @@ public record JsonIndexFindOperation(
       List<FindCollectionOperation.OrderBy> orderBy,
       int skip,
       int maxSortReadLimit,
-      boolean singleResponse) {
+      boolean singleResponse,
+      boolean sortInIndex) {
     return new JsonIndexFindOperation(
         commandContext,
         filterClause,
@@ -121,7 +126,8 @@ public record JsonIndexFindOperation(
         maxSortReadLimit,
         singleResponse,
         false,
-        false);
+        false,
+        sortInIndex);
   }
 
   /**
@@ -153,7 +159,8 @@ public record JsonIndexFindOperation(
           orderBy,
           0,
           operationsConfig.maxDocumentSortCount(),
-          true);
+          true,
+          operationsConfig.jsonIndexSortInIndex());
     }
     return unsorted(
         commandContext, filterClause, projection, null, 1, 1, readType, objectMapper, true);
@@ -175,7 +182,8 @@ public record JsonIndexFindOperation(
         maxSortReadLimit,
         singleResponse,
         includeSortVector,
-        waitForRefresh);
+        waitForRefresh,
+        sortInIndex);
   }
 
   /** The sorts that need an index this backend does not have yet. */
@@ -223,10 +231,37 @@ public record JsonIndexFindOperation(
 
     boolean sorted = orderBy != null;
     boolean readDocument = readType != CollectionReadType.KEY;
+    String columns =
+        readDocument ? JsonIndexStatements.DOCUMENT_COLUMNS : JsonIndexStatements.KEY_COLUMNS;
+
+    if (sorted && ids == null && sortsInIndex()) {
+      var sortedStatement =
+          JsonIndexStatements.selectSorted(
+              commandContext.schemaObject(), columns, translation.filter(), orderBy, skip, limit);
+      // one page with every row of the statement; a sort has no next page in the Data API
+      return JsonIndexRetries.retrying(
+              () ->
+                  findDocument(
+                      requestContext,
+                      queryExecutor,
+                      List.of(sortedStatement),
+                      null,
+                      limit,
+                      readDocument,
+                      objectMapper,
+                      projection,
+                      limit,
+                      false,
+                      commandContext.requestContext().tenant(),
+                      commandContext.commandName(),
+                      commandContext.jsonProcessingMetricsReporter()))
+          .map(found -> new FindResponse(found.docs(), null));
+    }
+
     var statement =
         JsonIndexStatements.select(
             commandContext.schemaObject(),
-            readDocument ? JsonIndexStatements.DOCUMENT_COLUMNS : JsonIndexStatements.KEY_COLUMNS,
+            columns,
             ids,
             translation.filter(),
             sorted ? maxSortReadLimit : limit,
@@ -251,6 +286,19 @@ public record JsonIndexFindOperation(
                 commandContext.requestContext().tenant(),
                 commandContext.commandName(),
                 commandContext.jsonProcessingMetricsReporter()));
+  }
+
+  /** Whether the index can run this sort: its paths, and the rows it has to read. */
+  private boolean sortsInIndex() {
+    if (!sortInIndex || limit < 1 || skip + limit > JsonIndexStatements.MAX_SORTED_ROWS) {
+      return false;
+    }
+    List<String> sortPaths = commandContext.schemaObject().jsonIndexSortPaths();
+    return orderBy.stream()
+        .allMatch(
+            order ->
+                DocumentConstants.Fields.DOC_ID.equals(order.column())
+                    || sortPaths.contains(order.column()));
   }
 
   /**

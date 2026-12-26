@@ -127,6 +127,15 @@ public final class CollectionSchemaObject extends TableBasedSchemaObject {
         : CollectionBackend.SUPER_SHREDDING;
   }
 
+  /** The paths a sort can run on in the index of a JSON index collection; empty otherwise. */
+  public List<String> jsonIndexSortPaths() {
+    if (backend() != CollectionBackend.JSON_INDEX) {
+      return List.of();
+    }
+    List<String> paths = JsonIndexCollectionSchema.sortPaths(tableMetadata);
+    return paths == null ? List.of() : paths;
+  }
+
   public IndexingProjector indexingProjector() {
     // IndexingConfig null if no indexing definitions: default, index all:
     if (indexingConfig == null) {
@@ -387,9 +396,14 @@ public final class CollectionSchemaObject extends TableBasedSchemaObject {
     // construct the CreateCollectionCommand.options.rerankDef
     var rerankDesc = collectionSetting.rerankDef().toApiDesc();
 
+    // only a JSON index collection with sort paths has the option
+    var sortPaths = collectionSetting.jsonIndexSortPaths();
+    var sortDesc =
+        sortPaths.isEmpty() ? null : new CreateCollectionCommand.Options.SortDesc(sortPaths);
+
     options =
         new CreateCollectionCommand.Options(
-            idConfig, vectorSearchDesc, indexingDesc, lexicalDesc, rerankDesc);
+            idConfig, vectorSearchDesc, indexingDesc, lexicalDesc, rerankDesc, sortDesc);
 
     // CreateCollectionCommand object is created for convenience to generate json
     // response. The code is not creating a collection here.

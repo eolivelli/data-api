@@ -182,6 +182,21 @@ public interface OperationsConfig {
   boolean jsonIndexWaitForRefreshOnRead();
 
   /**
+   * Whether a sort on a JSON index collection runs in the index when every path of the sort is a
+   * sort path of the collection (or <code>_id</code>). Otherwise, and when <code>false</code>, the
+   * sort runs in memory. A sort in the index does not wait for the index refresh: it can miss a
+   * write of the last second. Default is <code>false</code>.
+   */
+  @WithDefault("false")
+  boolean jsonIndexSortInIndex();
+
+  /**
+   * The sort paths of a JSON index collection that is created without <code>options.sort</code>.
+   * Default is none.
+   */
+  Optional<List<String>> jsonIndexDefaultSortPaths();
+
+  /**
    * @return Boolean flag to enable astra index guardrail too many indexes rollback
    */
   @WithDefault("true")

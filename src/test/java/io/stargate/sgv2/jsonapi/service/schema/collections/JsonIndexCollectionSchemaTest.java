@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.datastax.oss.driver.api.core.CqlIdentifier;
 import io.stargate.sgv2.jsonapi.service.operation.collections.JsonIndexStatements;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class JsonIndexCollectionSchemaTest {
@@ -16,11 +17,19 @@ class JsonIndexCollectionSchemaTest {
    */
   @Test
   void namesAreQuoted() {
-    assertThat(JsonIndexCollectionSchema.createIndex(KEYSPACE, TABLE).getQuery())
+    assertThat(JsonIndexCollectionSchema.createIndex(KEYSPACE, TABLE, List.of()).getQuery())
         .isEqualTo(
             "CREATE CUSTOM INDEX IF NOT EXISTS \"Docs_doc_json\" ON \"ks\".\"Docs\" (\"doc_json\") USING 'JsonIndex' WITH OPTIONS = {'id_format': 'data_api'}");
     assertThat(JsonIndexStatements.probe(KEYSPACE, TABLE).getQuery())
         .isEqualTo("SELECT key FROM \"ks\".\"Docs\" WHERE expr(\"Docs_doc_json\", '{}') LIMIT 1");
+  }
+
+  @Test
+  void sortPathsAreAnOptionOfTheIndex() {
+    assertThat(
+            JsonIndexCollectionSchema.createIndex(KEYSPACE, TABLE, List.of("age", "it's.name"))
+                .getQuery())
+        .endsWith("WITH OPTIONS = {'id_format': 'data_api', 'sort_paths': 'age, it''s.name'}");
   }
 
   @Test

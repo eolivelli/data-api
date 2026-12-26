@@ -4,6 +4,7 @@ import com.datastax.oss.driver.api.core.CqlIdentifier;
 import com.datastax.oss.driver.api.core.cql.SimpleStatement;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.stargate.sgv2.jsonapi.config.constants.DocumentConstants;
 import io.stargate.sgv2.jsonapi.exception.FilterException;
 import io.stargate.sgv2.jsonapi.service.cqldriver.serializer.CQLBindValues;
 import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionSchemaObject;
@@ -91,6 +92,56 @@ public final class JsonIndexStatements {
                 JsonIndexCollectionSchema.indexName(table).asCql(false)));
   }
 
+  /**
+   * The most rows a sorted statement reads in the index, the ones skipped included
+   * (search_max_limit of the node).
+   */
+  static final int MAX_SORTED_ROWS = 10_000;
+
+  /**
+   * A read in the order of the index: the {@code limit} first documents after {@code skip}. The
+   * index accepts no restriction on the key beside it, and no wait for its refresh.
+   *
+   * @param filter filter of the index expression, null for every document
+   * @param orderBy sort paths of the index, or {@code _id}
+   */
+  public static SimpleStatement selectSorted(
+      CollectionSchemaObject schema,
+      String columns,
+      ObjectNode filter,
+      List<FindCollectionOperation.OrderBy> orderBy,
+      int skip,
+      int limit) {
+    return SimpleStatement.newInstance(
+        "SELECT %s FROM %s WHERE expr(%s, ?) LIMIT %d"
+            .formatted(
+                columns,
+                table(schema),
+                JsonIndexCollectionSchema.indexName(schema.identifier().table()).asCql(false),
+                limit),
+        sortedExpression(filter, orderBy, skip));
+  }
+
+  /** The JSON of an index expression with a sort. */
+  static String sortedExpression(
+      ObjectNode filter, List<FindCollectionOperation.OrderBy> orderBy, int skip) {
+    ObjectNode expression = JsonNodeFactory.instance.objectNode();
+    if (filter != null) {
+      expression.set("filter", filter);
+    }
+    ObjectNode sort = expression.putObject("sort");
+    orderBy.forEach(order -> sort.put(order.column(), order.ascending() ? 1 : -1));
+    // equal documents in the order of their ids, as the sort in memory has them: the index has them
+    // in the order of their tokens
+    if (!sort.has(DocumentConstants.Fields.DOC_ID)) {
+      sort.put(DocumentConstants.Fields.DOC_ID, 1);
+    }
+    if (skip > 0) {
+      expression.put("skip", skip);
+    }
+    return checkSize(expression.toString());
+  }
+
   /** The JSON of an index expression with this filter. */
   static String expression(ObjectNode filter, boolean waitForRefresh) {
     ObjectNode expression = JsonNodeFactory.instance.objectNode();
@@ -98,7 +149,10 @@ public final class JsonIndexStatements {
     if (waitForRefresh) {
       expression.put("refresh", "wait_for");
     }
-    String json = expression.toString();
+    return checkSize(expression.toString());
+  }
+
+  private static String checkSize(String json) {
     int bytes = json.getBytes(StandardCharsets.UTF_8).length;
     if (bytes > MAX_EXPRESSION_BYTES) {
       throw FilterException.Code.FILTER_INVALID_EXPRESSION.get(

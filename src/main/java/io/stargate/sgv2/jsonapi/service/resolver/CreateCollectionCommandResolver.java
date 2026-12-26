@@ -12,6 +12,7 @@ import io.stargate.sgv2.jsonapi.api.model.command.impl.VectorizeConfig;
 import io.stargate.sgv2.jsonapi.config.DatabaseLimitsConfig;
 import io.stargate.sgv2.jsonapi.config.DocumentLimitsConfig;
 import io.stargate.sgv2.jsonapi.config.OperationsConfig;
+import io.stargate.sgv2.jsonapi.config.constants.DocumentConstants;
 import io.stargate.sgv2.jsonapi.config.feature.ApiFeature;
 import io.stargate.sgv2.jsonapi.exception.APIException;
 import io.stargate.sgv2.jsonapi.exception.SchemaException;
@@ -24,9 +25,13 @@ import io.stargate.sgv2.jsonapi.service.schema.KeyspaceSchemaObject;
 import io.stargate.sgv2.jsonapi.service.schema.SimilarityFunction;
 import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionLexicalDef;
 import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionRerankDef;
+import io.stargate.sgv2.jsonapi.service.schema.collections.JsonIndexCollectionSchema;
 import io.stargate.sgv2.jsonapi.service.schema.naming.NamingRules;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -106,6 +111,11 @@ public class CreateCollectionCommandResolver implements CommandResolver<CreateCo
           context, command, collectionName, docIdDesc, vectorSearchDesc, indexingDesc);
     }
 
+    if (getOrDefault(command.options(), CreateCollectionCommand.Options::sort, null) != null) {
+      throw SchemaException.Code.INVALID_CREATE_COLLECTION_OPTIONS.get(
+          "message", "'sort' is supported by JSON index collections only");
+    }
+
     return new CreateCollectionOperation(
         context,
         dbLimitsConfig,
@@ -118,6 +128,34 @@ public class CreateCollectionCommandResolver implements CommandResolver<CreateCo
         vectorSearchDesc,
         lexicalDef,
         rerankDef);
+  }
+
+  /** The rules of the index for its sort paths: it would refuse them after the table is created. */
+  private static void checkSortPaths(List<String> paths) {
+    if (paths.size() > JsonIndexCollectionSchema.MAX_SORT_PATHS) {
+      throw SchemaException.Code.INVALID_CREATE_COLLECTION_OPTIONS.get(
+          "message",
+          "'sort.paths' has %d paths, at most %d are supported"
+              .formatted(paths.size(), JsonIndexCollectionSchema.MAX_SORT_PATHS));
+    }
+    for (String path : paths) {
+      String problem = null;
+      if (path == null || path.isBlank() || !path.equals(path.trim()) || path.contains(",")) {
+        problem = "is not a path";
+      } else if (DocumentConstants.Fields.DOC_ID.equals(path)) {
+        problem = "is always a sort path, it is not to be listed";
+      } else if (path.startsWith("$")) {
+        problem = "is not a field of the documents";
+      } else if (Arrays.stream(path.split("\\.")).anyMatch(s -> s.matches("\\d+"))) {
+        problem = "has an array index, which the index does not sort on";
+      } else if (Collections.frequency(paths, path) > 1) {
+        problem = "is listed more than once";
+      }
+      if (problem != null) {
+        throw SchemaException.Code.INVALID_CREATE_COLLECTION_OPTIONS.get(
+            "message", "'sort.paths': '%s' %s".formatted(path, problem));
+      }
+    }
   }
 
   /**
@@ -142,6 +180,12 @@ public class CreateCollectionCommandResolver implements CommandResolver<CreateCo
           "message",
           "'vector', 'lexical' and 'rerank' are not supported by JSON index collections");
     }
+    var sortDesc = getOrDefault(command.options(), CreateCollectionCommand.Options::sort, null);
+    List<String> sortPaths =
+        sortDesc != null && sortDesc.paths() != null
+            ? sortDesc.paths()
+            : operationsConfig.jsonIndexDefaultSortPaths().orElse(List.of());
+    checkSortPaths(sortPaths);
 
     var disabledLexical =
         CollectionLexicalDef.fromApiDesc(
@@ -155,6 +199,7 @@ public class CreateCollectionCommandResolver implements CommandResolver<CreateCo
             context.versionedSchema().rerankDef());
 
     return new CreateJsonIndexCollectionOperation(
+        sortPaths,
         new CreateCollectionOperation(
             context,
             dbLimitsConfig,
