@@ -94,13 +94,14 @@ public class FindOneCommandResolver implements CommandResolver<FindOneCommand> {
 
     if (commandContext.schemaObject().backend() == CollectionBackend.JSON_INDEX) {
       return JsonIndexFindOperation.single(
-          commandContext,
-          command.filterClause(commandContext),
-          command.sortClause(commandContext),
-          command.buildProjector(),
-          CollectionReadType.DOCUMENT,
-          objectMapper,
-          operationsConfig);
+              commandContext,
+              command.filterClause(commandContext),
+              command.sortClause(commandContext),
+              command.buildProjector(),
+              CollectionReadType.DOCUMENT,
+              objectMapper,
+              operationsConfig)
+          .waitingForRefresh(operationsConfig.jsonIndexWaitForRefreshOnRead());
     }
     if (vector != null) {
       return FindCollectionOperation.vsearchSingle(

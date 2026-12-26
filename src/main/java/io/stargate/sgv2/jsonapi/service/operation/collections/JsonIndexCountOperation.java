@@ -15,12 +15,14 @@ import java.util.function.Supplier;
  * the index it fails beyond a bound instead of answering.
  *
  * @param limit the largest count to report; -1 reads every key
+ * @param waitForRefresh whether the index waits until it has the writes acknowledged before
  */
 public record JsonIndexCountOperation(
     CommandContext<CollectionSchemaObject> commandContext,
     FilterClause filterClause,
     int pageSize,
-    int limit)
+    int limit,
+    boolean waitForRefresh)
     implements CollectionReadOperation {
 
   @Override
@@ -38,7 +40,7 @@ public record JsonIndexCountOperation(
                 translation.ids(),
                 translation.filter(),
                 limit < 0 ? -1 : limit + 1,
-                false)
+                waitForRefresh)
             .setPageSize(pageSize);
 
     return countDocumentsByKey(requestContext, queryExecutor, statement)

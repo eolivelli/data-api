@@ -159,8 +159,8 @@ public record JsonIndexFindOperation(
         commandContext, filterClause, projection, null, 1, 1, readType, objectMapper, true);
   }
 
-  /** The same read, as the first step of a write by filter. */
-  public JsonIndexFindOperation forWrite(boolean waitForRefresh) {
+  /** The same read, asking the index to wait until it has the writes acknowledged before. */
+  public JsonIndexFindOperation waitingForRefresh(boolean waitForRefresh) {
     return new JsonIndexFindOperation(
         commandContext,
         filterClause,

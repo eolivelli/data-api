@@ -169,7 +169,7 @@ public class UpdateOneCommandResolver implements CommandResolver<UpdateOneComman
               CollectionReadType.DOCUMENT,
               objectMapper,
               operationsConfig)
-          .forWrite(operationsConfig.jsonIndexWaitForRefresh());
+          .waitingForRefresh(operationsConfig.jsonIndexWaitForRefresh());
     }
     if (vector != null) {
       return FindCollectionOperation.vsearchSingle(

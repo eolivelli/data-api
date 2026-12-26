@@ -95,7 +95,7 @@ public class FindOneAndDeleteCommandResolver implements CommandResolver<FindOneA
               CollectionReadType.DOCUMENT,
               objectMapper,
               operationsConfig)
-          .forWrite(operationsConfig.jsonIndexWaitForRefresh());
+          .waitingForRefresh(operationsConfig.jsonIndexWaitForRefresh());
     }
     if (vector != null) {
       return FindCollectionOperation.vsearchSingle(

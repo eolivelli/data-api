@@ -134,7 +134,7 @@ public class DeleteOneCommandResolver implements CommandResolver<DeleteOneComman
               CollectionReadType.KEY,
               objectMapper,
               operationsConfig)
-          .forWrite(operationsConfig.jsonIndexWaitForRefresh());
+          .waitingForRefresh(operationsConfig.jsonIndexWaitForRefresh());
     }
     if (vector != null) {
       return FindCollectionOperation.vsearchSingle(

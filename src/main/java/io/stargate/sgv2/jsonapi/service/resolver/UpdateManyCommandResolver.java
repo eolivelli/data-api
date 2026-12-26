@@ -110,7 +110,7 @@ public class UpdateManyCommandResolver implements CommandResolver<UpdateManyComm
               CollectionReadType.DOCUMENT,
               objectMapper,
               false)
-          .forWrite(operationsConfig.jsonIndexWaitForRefresh());
+          .waitingForRefresh(operationsConfig.jsonIndexWaitForRefresh());
     }
     return FindCollectionOperation.unsorted(
         commandContext,

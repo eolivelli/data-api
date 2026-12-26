@@ -136,7 +136,7 @@ public class DeleteManyCommandResolver implements CommandResolver<DeleteManyComm
               CollectionReadType.KEY,
               objectMapper,
               false)
-          .forWrite(operationsConfig.jsonIndexWaitForRefresh());
+          .waitingForRefresh(operationsConfig.jsonIndexWaitForRefresh());
     }
     return FindCollectionOperation.unsorted(
         commandContext,

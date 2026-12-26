@@ -62,7 +62,8 @@ public class CountDocumentsCommandResolver implements CommandResolver<CountDocum
           commandContext,
           command.filterClause(commandContext),
           operationsConfig.defaultCountPageSize(),
-          operationsConfig.maxCountLimit());
+          operationsConfig.maxCountLimit(),
+          operationsConfig.jsonIndexWaitForRefreshOnRead());
     }
 
     return new CountCollectionOperation(

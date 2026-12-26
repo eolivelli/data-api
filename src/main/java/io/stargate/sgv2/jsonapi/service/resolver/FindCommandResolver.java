@@ -133,27 +133,29 @@ public class FindCommandResolver implements CommandResolver<FindCommand> {
           SortClauseUtil.resolveOrderBy(sortClause);
       if (jsonIndexOrderBy != null) {
         return JsonIndexFindOperation.sorted(
-            commandContext,
-            filterClause,
-            command.buildProjector(),
-            Math.min(limit, operationsConfig.defaultPageSize()),
-            operationsConfig.defaultSortPageSize(),
-            objectMapper,
-            jsonIndexOrderBy,
-            skip,
-            operationsConfig.maxDocumentSortCount(),
-            false);
+                commandContext,
+                filterClause,
+                command.buildProjector(),
+                Math.min(limit, operationsConfig.defaultPageSize()),
+                operationsConfig.defaultSortPageSize(),
+                objectMapper,
+                jsonIndexOrderBy,
+                skip,
+                operationsConfig.maxDocumentSortCount(),
+                false)
+            .waitingForRefresh(operationsConfig.jsonIndexWaitForRefreshOnRead());
       }
       return JsonIndexFindOperation.unsorted(
-          commandContext,
-          filterClause,
-          command.buildProjector(),
-          pageState,
-          limit,
-          operationsConfig.defaultPageSize(),
-          CollectionReadType.DOCUMENT,
-          objectMapper,
-          false);
+              commandContext,
+              filterClause,
+              command.buildProjector(),
+              pageState,
+              limit,
+              operationsConfig.defaultPageSize(),
+              CollectionReadType.DOCUMENT,
+              objectMapper,
+              false)
+          .waitingForRefresh(operationsConfig.jsonIndexWaitForRefreshOnRead());
     }
 
     if (vector != null) {

@@ -15,6 +15,8 @@ import io.stargate.sgv2.jsonapi.exception.DatabaseException;
 import io.stargate.sgv2.jsonapi.exception.DocumentException;
 import io.stargate.sgv2.jsonapi.exception.FilterException;
 import io.stargate.sgv2.jsonapi.service.schema.SchemaObject;
+import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionBackend;
+import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionSchemaObject;
 import io.stargate.sgv2.jsonapi.util.CqlPrintUtil;
 import java.util.*;
 import java.util.function.BiFunction;
@@ -420,11 +422,7 @@ public class DefaultDriverExceptionHandler<SchemaT extends SchemaObject>
   @Override
   public RuntimeException handle(ReadFailureException exception) {
     var uniqueReasons =
-        exception.getReasonMap().values().stream()
-            .distinct()
-            .map(RequestFailureReason::fromCode)
-            .map(Enum::name)
-            .toList();
+        exception.getReasonMap().values().stream().distinct().map(this::readFailureReason).toList();
 
     return DatabaseException.Code.FAILED_READ_REQUEST.get(
         errVars(
@@ -441,6 +439,30 @@ public class DefaultDriverExceptionHandler<SchemaT extends SchemaObject>
               m.put("dataPresent", String.valueOf(exception.wasDataPresent()));
               m.put("failureReasons", errFmtJoin(uniqueReasons));
             }));
+  }
+
+  /**
+   * The name of a read failure code. The database of the JSON index backend has codes of its own
+   * for the index, with other numbers than {@link RequestFailureReason}.
+   */
+  private String readFailureReason(int code) {
+    if (schemaObject instanceof CollectionSchemaObject collection
+        && collection.backend() == CollectionBackend.JSON_INDEX) {
+      switch (code) {
+        case 6:
+          return "INDEX_NOT_AVAILABLE";
+        case 503:
+          return "INDEX_BUILD_IN_PROGRESS";
+        case 505:
+          return "INDEX_OVERLOADED";
+        case 506:
+          return "INDEX_RESULT_TOO_LARGE";
+        case 507:
+          return "INDEX_RANGE_INCOMPLETE";
+        default:
+      }
+    }
+    return RequestFailureReason.fromCode(code).name();
   }
 
   @Override
