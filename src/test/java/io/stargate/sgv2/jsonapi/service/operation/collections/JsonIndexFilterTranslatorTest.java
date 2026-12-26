@@ -164,6 +164,14 @@ class JsonIndexFilterTranslatorTest {
     assertSameJson(
         translate("{\"_id\": {\"$exists\": true}}").filter(), "{\"_id\": {\"$exists\": true}}");
 
+    // ranges compare the key by value; the bound is the key, as for an equality
+    // (the Data API accepts one condition on _id per command, so one bound)
+    translation = translate("{\"_id\": {\"$lte\": 10.0}, \"a\": 1}");
+    assertThat(translation.ids()).isNull();
+    assertSameJson(
+        translation.filter(),
+        "{\"$and\": [{\"_id\": {\"$lte\": \"(2, '1E+1')\"}}, {\"a\": {\"$eq\": 1}}]}");
+
     // a negated equality is a $ne, also under the $or that the negation makes
     assertSameJson(
         translate("{\"$not\": {\"_id\": 1, \"a\": 2}}").filter(),
@@ -188,7 +196,6 @@ class JsonIndexFilterTranslatorTest {
       delimiter = '|',
       textBlock =
           """
-          {"_id": {"$gt": 1}}
           {"a": 1e400}
           {"a": {"$in": [1e400]}}
           """)

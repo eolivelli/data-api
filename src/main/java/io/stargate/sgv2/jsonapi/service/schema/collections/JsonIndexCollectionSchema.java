@@ -133,9 +133,10 @@ public final class JsonIndexCollectionSchema {
         .build();
   }
 
+  /** {@code id_format} makes the index order {@code _id} by value, for ranges on it. */
   public static SimpleStatement createIndex(CqlIdentifier keyspace, CqlIdentifier table) {
     return SimpleStatement.newInstance(
-        "CREATE CUSTOM INDEX IF NOT EXISTS %s ON %s.%s (%s) USING '%s'"
+        "CREATE CUSTOM INDEX IF NOT EXISTS %s ON %s.%s (%s) USING '%s' WITH OPTIONS = {'id_format': 'data_api'}"
             .formatted(
                 indexName(table).asCql(false),
                 keyspace.asCql(false),

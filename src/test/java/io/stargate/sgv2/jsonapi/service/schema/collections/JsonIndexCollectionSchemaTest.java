@@ -18,7 +18,7 @@ class JsonIndexCollectionSchemaTest {
   void namesAreQuoted() {
     assertThat(JsonIndexCollectionSchema.createIndex(KEYSPACE, TABLE).getQuery())
         .isEqualTo(
-            "CREATE CUSTOM INDEX IF NOT EXISTS \"Docs_doc_json\" ON \"ks\".\"Docs\" (\"doc_json\") USING 'JsonIndex'");
+            "CREATE CUSTOM INDEX IF NOT EXISTS \"Docs_doc_json\" ON \"ks\".\"Docs\" (\"doc_json\") USING 'JsonIndex' WITH OPTIONS = {'id_format': 'data_api'}");
     assertThat(JsonIndexStatements.probe(KEYSPACE, TABLE).getQuery())
         .isEqualTo("SELECT key FROM \"ks\".\"Docs\" WHERE expr(\"Docs_doc_json\", '{}') LIMIT 1");
   }

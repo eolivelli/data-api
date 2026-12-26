@@ -451,6 +451,8 @@ public class DefaultDriverExceptionHandler<SchemaT extends SchemaObject>
       switch (code) {
         case 6:
           return "INDEX_NOT_AVAILABLE";
+        case 501:
+          return "UNKNOWN_TABLE"; // the table was dropped while the read ran
         case 503:
           return "INDEX_BUILD_IN_PROGRESS";
         case 505:
@@ -460,6 +462,10 @@ public class DefaultDriverExceptionHandler<SchemaT extends SchemaObject>
         case 507:
           return "INDEX_RANGE_INCOMPLETE";
         default:
+          // a code this API has no name for: keep the number, to tell the reasons apart
+          if (code != 0 && RequestFailureReason.fromCode(code) == RequestFailureReason.UNKNOWN) {
+            return "UNKNOWN_" + code;
+          }
       }
     }
     return RequestFailureReason.fromCode(code).name();

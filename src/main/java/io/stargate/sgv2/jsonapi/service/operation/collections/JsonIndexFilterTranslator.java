@@ -99,10 +99,10 @@ public final class JsonIndexFilterTranslator {
     for (ComparisonExpression comparison : expression.comparisonExpressions) {
       String path = comparison.getPath();
       for (FilterOperation<?> operation : comparison.getFilterOperations()) {
+        // $eq and $in on _id are reads by key; the other operators are conditions of the index
         if (DocumentConstants.Fields.DOC_ID.equals(path)
-            && operation.operator() != ValueComparisonOperator.NE
-            && operation.operator() != ValueComparisonOperator.NIN
-            && operation.operator() != ElementComparisonOperator.EXISTS) {
+            && (operation.operator() == ValueComparisonOperator.EQ
+                || operation.operator() == ValueComparisonOperator.IN)) {
           takeId(operation, andOnly && isAnd);
           continue;
         }
@@ -147,14 +147,8 @@ public final class JsonIndexFilterTranslator {
     } else if (operation.operator() == ValueComparisonOperator.IN && value instanceof List<?> l) {
       found = l.stream().map(DocumentId.class::cast).distinct().toList();
     } else {
-      // $ne, $nin and $exists go to the index as conditions; ranges wait for a decision on the type
-      // of the
-      // key, which has no order
-      throw FilterException.Code.FILTER_UNSUPPORTED_OPERATOR.get(
-          Map.of(
-              "message",
-              "'_id' with operator '%s' on a JSON index collection: only '$eq', '$in', '$ne', '$nin' and '$exists' are supported"
-                  .formatted(operation.operator().getOperator())));
+      throw FilterException.Code.FILTER_INVALID_EXPRESSION.get(
+          Map.of("message", "'_id' with a value that is not a document id"));
     }
     if (!topLevel) {
       throw FilterException.Code.FILTER_INVALID_EXPRESSION.get(
