@@ -8,9 +8,11 @@ import io.stargate.sgv2.jsonapi.api.model.command.impl.DeleteManyCommand;
 import io.stargate.sgv2.jsonapi.api.v1.metrics.JsonApiMetricsConfig;
 import io.stargate.sgv2.jsonapi.config.OperationsConfig;
 import io.stargate.sgv2.jsonapi.service.operation.*;
+import io.stargate.sgv2.jsonapi.service.operation.collections.CollectionDocumentFinder;
 import io.stargate.sgv2.jsonapi.service.operation.collections.CollectionReadType;
 import io.stargate.sgv2.jsonapi.service.operation.collections.DeleteCollectionOperation;
 import io.stargate.sgv2.jsonapi.service.operation.collections.FindCollectionOperation;
+import io.stargate.sgv2.jsonapi.service.operation.collections.JsonIndexFindOperation;
 import io.stargate.sgv2.jsonapi.service.operation.collections.TruncateCollectionOperation;
 import io.stargate.sgv2.jsonapi.service.operation.tables.TableDeleteDBTaskBuilder;
 import io.stargate.sgv2.jsonapi.service.operation.tables.TableDriverExceptionHandler;
@@ -21,6 +23,7 @@ import io.stargate.sgv2.jsonapi.service.projection.DocumentProjector;
 import io.stargate.sgv2.jsonapi.service.resolver.matcher.CollectionFilterResolver;
 import io.stargate.sgv2.jsonapi.service.resolver.matcher.FilterResolver;
 import io.stargate.sgv2.jsonapi.service.resolver.matcher.TableFilterResolver;
+import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionBackend;
 import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionSchemaObject;
 import io.stargate.sgv2.jsonapi.service.schema.tables.TableSchemaObject;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -97,7 +100,7 @@ public class DeleteManyCommandResolver implements CommandResolver<DeleteManyComm
     if (filterClause == null || filterClause.isEmpty()) {
       return new TruncateCollectionOperation(ctx);
     }
-    final FindCollectionOperation findCollectionOperation = getFindOperation(ctx, command);
+    final CollectionDocumentFinder findCollectionOperation = getFindOperation(ctx, command);
     return DeleteCollectionOperation.delete(
         ctx,
         findCollectionOperation,
@@ -110,7 +113,7 @@ public class DeleteManyCommandResolver implements CommandResolver<DeleteManyComm
     return DeleteManyCommand.class;
   }
 
-  private FindCollectionOperation getFindOperation(
+  private CollectionDocumentFinder getFindOperation(
       CommandContext<CollectionSchemaObject> commandContext, DeleteManyCommand command) {
     var dbLogicalExpression = collectionFilterResolver.resolve(commandContext, command).target();
     // Read One extra document than delete limit so return moreData flag
@@ -121,6 +124,20 @@ public class DeleteManyCommandResolver implements CommandResolver<DeleteManyComm
         command,
         dbLogicalExpression,
         commandContext.schemaObject().newIndexUsage());
+
+    if (commandContext.schemaObject().backend() == CollectionBackend.JSON_INDEX) {
+      return JsonIndexFindOperation.unsorted(
+              commandContext,
+              command.filterClause(commandContext),
+              DocumentProjector.includeAllProjector(),
+              null,
+              operationsConfig.maxDocumentDeleteCount() + 1,
+              operationsConfig.defaultPageSize(),
+              CollectionReadType.KEY,
+              objectMapper,
+              false)
+          .forWrite(operationsConfig.jsonIndexWaitForRefresh());
+    }
     return FindCollectionOperation.unsorted(
         commandContext,
         dbLogicalExpression,

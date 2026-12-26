@@ -3,6 +3,7 @@ package io.stargate.sgv2.jsonapi.service.resolver;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.stargate.sgv2.jsonapi.api.model.command.CommandContext;
+import io.stargate.sgv2.jsonapi.api.model.command.clause.filter.FilterClause;
 import io.stargate.sgv2.jsonapi.api.model.command.clause.sort.SortClause;
 import io.stargate.sgv2.jsonapi.api.model.command.clause.sort.SortExpression;
 import io.stargate.sgv2.jsonapi.api.model.command.impl.FindCommand;
@@ -14,8 +15,10 @@ import io.stargate.sgv2.jsonapi.service.cqldriver.executor.CqlPagingState;
 import io.stargate.sgv2.jsonapi.service.operation.*;
 import io.stargate.sgv2.jsonapi.service.operation.collections.CollectionReadType;
 import io.stargate.sgv2.jsonapi.service.operation.collections.FindCollectionOperation;
+import io.stargate.sgv2.jsonapi.service.operation.collections.JsonIndexFindOperation;
 import io.stargate.sgv2.jsonapi.service.resolver.matcher.CollectionFilterResolver;
 import io.stargate.sgv2.jsonapi.service.resolver.matcher.FilterResolver;
+import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionBackend;
 import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionSchemaObject;
 import io.stargate.sgv2.jsonapi.service.schema.tables.TableSchemaObject;
 import io.stargate.sgv2.jsonapi.util.SortClauseUtil;
@@ -122,6 +125,36 @@ public class FindCommandResolver implements CommandResolver<FindCommand> {
         command,
         resolvedDbLogicalExpression,
         indexUsage);
+
+    if (commandContext.schemaObject().backend() == CollectionBackend.JSON_INDEX) {
+      JsonIndexFindOperation.checkSort(sortClause);
+      FilterClause filterClause = command.filterClause(commandContext);
+      List<FindCollectionOperation.OrderBy> jsonIndexOrderBy =
+          SortClauseUtil.resolveOrderBy(sortClause);
+      if (jsonIndexOrderBy != null) {
+        return JsonIndexFindOperation.sorted(
+            commandContext,
+            filterClause,
+            command.buildProjector(),
+            Math.min(limit, operationsConfig.defaultPageSize()),
+            operationsConfig.defaultSortPageSize(),
+            objectMapper,
+            jsonIndexOrderBy,
+            skip,
+            operationsConfig.maxDocumentSortCount(),
+            false);
+      }
+      return JsonIndexFindOperation.unsorted(
+          commandContext,
+          filterClause,
+          command.buildProjector(),
+          pageState,
+          limit,
+          operationsConfig.defaultPageSize(),
+          CollectionReadType.DOCUMENT,
+          objectMapper,
+          false);
+    }
 
     if (vector != null) {
       limit =

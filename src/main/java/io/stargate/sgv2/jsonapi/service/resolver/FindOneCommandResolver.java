@@ -12,9 +12,11 @@ import io.stargate.sgv2.jsonapi.service.cqldriver.executor.CqlPagingState;
 import io.stargate.sgv2.jsonapi.service.operation.*;
 import io.stargate.sgv2.jsonapi.service.operation.collections.CollectionReadType;
 import io.stargate.sgv2.jsonapi.service.operation.collections.FindCollectionOperation;
+import io.stargate.sgv2.jsonapi.service.operation.collections.JsonIndexFindOperation;
 import io.stargate.sgv2.jsonapi.service.operation.query.DBLogicalExpression;
 import io.stargate.sgv2.jsonapi.service.resolver.matcher.CollectionFilterResolver;
 import io.stargate.sgv2.jsonapi.service.resolver.matcher.FilterResolver;
+import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionBackend;
 import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionSchemaObject;
 import io.stargate.sgv2.jsonapi.service.schema.tables.TableSchemaObject;
 import io.stargate.sgv2.jsonapi.util.SortClauseUtil;
@@ -89,6 +91,17 @@ public class FindOneCommandResolver implements CommandResolver<FindOneCommand> {
         command,
         dbLogicalExpression,
         indexUsage);
+
+    if (commandContext.schemaObject().backend() == CollectionBackend.JSON_INDEX) {
+      return JsonIndexFindOperation.single(
+          commandContext,
+          command.filterClause(commandContext),
+          command.sortClause(commandContext),
+          command.buildProjector(),
+          CollectionReadType.DOCUMENT,
+          objectMapper,
+          operationsConfig);
+    }
     if (vector != null) {
       return FindCollectionOperation.vsearchSingle(
           commandContext,

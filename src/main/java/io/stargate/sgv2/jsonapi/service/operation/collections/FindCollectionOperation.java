@@ -52,7 +52,7 @@ public record FindCollectionOperation(
 
     /** Whether to include the sort vector in the response. This is used for vector search. */
     boolean includeSortVector)
-    implements CollectionReadOperation {
+    implements CollectionReadOperation, CollectionDocumentFinder {
   /**
    * Constructs find operation for unsorted single document find.
    *
@@ -399,6 +399,7 @@ public record FindCollectionOperation(
    * @param additionalIdFilter Used if an additional id filter need to be added to already available
    *     filters
    */
+  @Override
   public Uni<FindResponse> getDocuments(
       RequestContext dataApiRequestInfo,
       QueryExecutor queryExecutor,
@@ -457,6 +458,7 @@ public record FindCollectionOperation(
    * An operation method which can return ReadDocument with an empty document, if the filter
    * condition has _id filter it will return document with this field added.
    */
+  @Override
   public ReadDocument getNewDocument() {
 
     final var rootNode = objectMapper().createObjectNode();

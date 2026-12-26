@@ -165,6 +165,22 @@ public interface OperationsConfig {
   int maxCountLimit();
 
   /**
+   * For tests, and temporary: the time a command on a JSON index collection waits after it ran, so
+   * that the index has refreshed when the next command reads. The index does not offer a read that
+   * waits for the writes yet. Default is <code>0</code>, no wait.
+   */
+  @WithDefault("0")
+  int jsonIndexSettleMillis();
+
+  /**
+   * Whether the reads that a write by filter starts with, on a JSON index collection, ask the index
+   * to wait until it has refreshed, so that they see the writes acknowledged before. Off until the
+   * index supports it. Default is <code>false</code>.
+   */
+  @WithDefault("false")
+  boolean jsonIndexWaitForRefresh();
+
+  /**
    * @return Boolean flag to enable astra index guardrail too many indexes rollback
    */
   @WithDefault("true")

@@ -120,6 +120,13 @@ public final class CollectionSchemaObject extends TableBasedSchemaObject {
     return new CollectionIndexUsage();
   }
 
+  /** How the documents of the collection are stored, read from the table. */
+  public CollectionBackend backend() {
+    return JsonIndexCollectionSchema.isCollection(tableMetadata)
+        ? CollectionBackend.JSON_INDEX
+        : CollectionBackend.SUPER_SHREDDING;
+  }
+
   public IndexingProjector indexingProjector() {
     // IndexingConfig null if no indexing definitions: default, index all:
     if (indexingConfig == null) {

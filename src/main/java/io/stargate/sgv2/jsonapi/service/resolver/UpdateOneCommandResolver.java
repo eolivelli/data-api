@@ -13,8 +13,10 @@ import io.stargate.sgv2.jsonapi.config.OperationsConfig;
 import io.stargate.sgv2.jsonapi.exception.SortException;
 import io.stargate.sgv2.jsonapi.service.embedding.DataVectorizerService;
 import io.stargate.sgv2.jsonapi.service.operation.*;
+import io.stargate.sgv2.jsonapi.service.operation.collections.CollectionDocumentFinder;
 import io.stargate.sgv2.jsonapi.service.operation.collections.CollectionReadType;
 import io.stargate.sgv2.jsonapi.service.operation.collections.FindCollectionOperation;
+import io.stargate.sgv2.jsonapi.service.operation.collections.JsonIndexFindOperation;
 import io.stargate.sgv2.jsonapi.service.operation.collections.ReadAndUpdateCollectionOperation;
 import io.stargate.sgv2.jsonapi.service.operation.embeddings.EmbeddingOperationFactory;
 import io.stargate.sgv2.jsonapi.service.operation.tables.TableDriverExceptionHandler;
@@ -26,6 +28,7 @@ import io.stargate.sgv2.jsonapi.service.resolver.matcher.CollectionFilterResolve
 import io.stargate.sgv2.jsonapi.service.resolver.matcher.FilterResolver;
 import io.stargate.sgv2.jsonapi.service.resolver.matcher.TableFilterResolver;
 import io.stargate.sgv2.jsonapi.service.resolver.update.TableUpdateResolver;
+import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionBackend;
 import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionSchemaObject;
 import io.stargate.sgv2.jsonapi.service.schema.tables.TableSchemaObject;
 import io.stargate.sgv2.jsonapi.service.shredding.collections.DocumentShredder;
@@ -112,7 +115,7 @@ public class UpdateOneCommandResolver implements CommandResolver<UpdateOneComman
   @Override
   public Operation<CollectionSchemaObject> resolveCollectionCommand(
       CommandContext<CollectionSchemaObject> ctx, UpdateOneCommand command) {
-    FindCollectionOperation findCollectionOperation = getFindOperation(ctx, command);
+    CollectionDocumentFinder findCollectionOperation = getFindOperation(ctx, command);
 
     DocumentUpdater documentUpdater = DocumentUpdater.construct(command.updateClause());
 
@@ -135,7 +138,7 @@ public class UpdateOneCommandResolver implements CommandResolver<UpdateOneComman
         operationsConfig.lwt().retries());
   }
 
-  private FindCollectionOperation getFindOperation(
+  private CollectionDocumentFinder getFindOperation(
       CommandContext<CollectionSchemaObject> commandContext, UpdateOneCommand command) {
 
     var dbLogicalExpression = collectionFilterResolver.resolve(commandContext, command).target();
@@ -156,6 +159,18 @@ public class UpdateOneCommandResolver implements CommandResolver<UpdateOneComman
         command,
         dbLogicalExpression,
         indexUsage);
+
+    if (commandContext.schemaObject().backend() == CollectionBackend.JSON_INDEX) {
+      return JsonIndexFindOperation.single(
+              commandContext,
+              command.filterClause(commandContext),
+              command.sortClause(commandContext),
+              DocumentProjector.includeAllProjector(),
+              CollectionReadType.DOCUMENT,
+              objectMapper,
+              operationsConfig)
+          .forWrite(operationsConfig.jsonIndexWaitForRefresh());
+    }
     if (vector != null) {
       return FindCollectionOperation.vsearchSingle(
           commandContext,

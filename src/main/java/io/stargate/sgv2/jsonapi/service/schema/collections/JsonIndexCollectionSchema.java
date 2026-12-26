@@ -1,0 +1,152 @@
+package io.stargate.sgv2.jsonapi.service.schema.collections;
+
+import com.datastax.oss.driver.api.core.CqlIdentifier;
+import com.datastax.oss.driver.api.core.cql.SimpleStatement;
+import com.datastax.oss.driver.api.core.metadata.schema.ColumnMetadata;
+import com.datastax.oss.driver.api.core.metadata.schema.TableMetadata;
+import com.datastax.oss.driver.api.core.type.DataType;
+import com.datastax.oss.driver.api.core.type.DataTypes;
+import com.datastax.oss.driver.api.core.type.TupleType;
+import com.datastax.oss.driver.api.querybuilder.SchemaBuilder;
+import com.fasterxml.jackson.core.JacksonException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.stargate.sgv2.jsonapi.config.constants.TableCommentConstants;
+import io.stargate.sgv2.jsonapi.service.schema.collections.spec.SuperShreddingMetadata;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * The schema of a collection of the {@link CollectionBackend#JSON_INDEX} backend: the key, the
+ * transaction id and the document of the super shredding table, without the shredded columns, and
+ * one custom index on the document.
+ */
+public final class JsonIndexCollectionSchema {
+
+  /** Name of the index class in {@code CREATE CUSTOM INDEX ... USING}. */
+  public static final String INDEX_CLASS = "JsonIndex";
+
+  /** Member of the options in the table comment that names the backend. */
+  public static final String BACKEND_KEY = "backend";
+
+  public static final String BACKEND_TYPE_KEY = "type";
+  public static final String BACKEND_TYPE = "jsonIndex";
+
+  private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+
+  private static final Map<CqlIdentifier, DataType> COLUMNS =
+      Map.of(
+          SuperShreddingMetadata.Identifiers.KEY,
+          DataTypes.tupleOf(DataTypes.TINYINT, DataTypes.TEXT),
+          SuperShreddingMetadata.Identifiers.TX_ID,
+          DataTypes.TIMEUUID,
+          SuperShreddingMetadata.Identifiers.DOC_JSON,
+          DataTypes.TEXT);
+
+  private JsonIndexCollectionSchema() {}
+
+  /**
+   * Whether the table is a collection of this backend: exactly the three columns, and the backend
+   * named in the table comment. The index is not tested, so that a collection whose creation
+   * stopped between the table and the index is still one, and creating it again completes it.
+   */
+  public static boolean isCollection(TableMetadata table) {
+    if (table == null
+        || table.getColumns().size() != COLUMNS.size()
+        || !table.getClusteringColumns().isEmpty()
+        || table.getPartitionKey().size() != 1
+        || !table
+            .getPartitionKey()
+            .getFirst()
+            .getName()
+            .equals(SuperShreddingMetadata.Identifiers.KEY)) {
+      return false;
+    }
+    for (var expected : COLUMNS.entrySet()) {
+      Optional<ColumnMetadata> column = table.getColumn(expected.getKey());
+      if (column.isEmpty() || !sameType(expected.getValue(), column.get().getType())) {
+        return false;
+      }
+    }
+    return hasBackendInComment(table);
+  }
+
+  private static boolean sameType(DataType expected, DataType actual) {
+    if (expected instanceof TupleType expectedTuple) {
+      return actual instanceof TupleType actualTuple
+          && expectedTuple.getComponentTypes().equals(actualTuple.getComponentTypes());
+    }
+    return expected.equals(actual);
+  }
+
+  private static boolean hasBackendInComment(TableMetadata table) {
+    Object comment = table.getOptions().get(CqlIdentifier.fromInternal("comment"));
+    if (!(comment instanceof String text) || !text.contains(BACKEND_TYPE)) {
+      return false;
+    }
+    try {
+      JsonNode type =
+          OBJECT_MAPPER
+              .readTree(text)
+              .path(TableCommentConstants.TOP_LEVEL_KEY)
+              .path(TableCommentConstants.OPTIONS_KEY)
+              .path(BACKEND_KEY)
+              .path(BACKEND_TYPE_KEY);
+      return BACKEND_TYPE.equals(type.asText());
+    } catch (JacksonException e) {
+      return false;
+    }
+  }
+
+  /** Adds the backend to the options of a table comment of a collection. */
+  public static String commentWithBackend(String comment) {
+    try {
+      JsonNode root = OBJECT_MAPPER.readTree(comment);
+      ObjectNode options =
+          (ObjectNode)
+              root.path(TableCommentConstants.TOP_LEVEL_KEY)
+                  .path(TableCommentConstants.OPTIONS_KEY);
+      options.putObject(BACKEND_KEY).put(BACKEND_TYPE_KEY, BACKEND_TYPE);
+      return root.toString();
+    } catch (JacksonException | ClassCastException e) {
+      throw new IllegalArgumentException("Not the table comment of a collection: " + comment, e);
+    }
+  }
+
+  public static CqlIdentifier indexName(CqlIdentifier table) {
+    return CqlIdentifier.fromInternal(
+        table.asInternal() + "_" + SuperShreddingMetadata.Names.DOC_JSON);
+  }
+
+  public static SimpleStatement createTable(
+      CqlIdentifier keyspace, CqlIdentifier table, String comment) {
+    return SchemaBuilder.createTable(keyspace, table)
+        .ifNotExists()
+        .withPartitionKey(
+            SuperShreddingMetadata.Identifiers.KEY,
+            DataTypes.tupleOf(DataTypes.TINYINT, DataTypes.TEXT))
+        .withColumn(SuperShreddingMetadata.Identifiers.TX_ID, DataTypes.TIMEUUID)
+        .withColumn(SuperShreddingMetadata.Identifiers.DOC_JSON, DataTypes.TEXT)
+        .withComment(comment)
+        .build();
+  }
+
+  public static SimpleStatement createIndex(CqlIdentifier keyspace, CqlIdentifier table) {
+    return SimpleStatement.newInstance(
+        "CREATE CUSTOM INDEX IF NOT EXISTS %s ON %s.%s (%s) USING '%s'"
+            .formatted(
+                indexName(table).asCql(false),
+                keyspace.asCql(false),
+                table.asCql(false),
+                SuperShreddingMetadata.Identifiers.DOC_JSON.asCql(false),
+                INDEX_CLASS));
+  }
+
+  /** The statements that create a collection, in the order to run them. */
+  public static List<SimpleStatement> createStatements(
+      CqlIdentifier keyspace, CqlIdentifier table, String comment) {
+    return List.of(createTable(keyspace, table, comment), createIndex(keyspace, table));
+  }
+}

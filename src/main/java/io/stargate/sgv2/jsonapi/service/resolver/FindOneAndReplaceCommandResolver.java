@@ -12,11 +12,14 @@ import io.stargate.sgv2.jsonapi.config.constants.DocumentConstants;
 import io.stargate.sgv2.jsonapi.exception.SchemaException;
 import io.stargate.sgv2.jsonapi.service.embedding.DataVectorizerService;
 import io.stargate.sgv2.jsonapi.service.operation.Operation;
+import io.stargate.sgv2.jsonapi.service.operation.collections.CollectionDocumentFinder;
 import io.stargate.sgv2.jsonapi.service.operation.collections.CollectionReadType;
 import io.stargate.sgv2.jsonapi.service.operation.collections.FindCollectionOperation;
+import io.stargate.sgv2.jsonapi.service.operation.collections.JsonIndexFindOperation;
 import io.stargate.sgv2.jsonapi.service.operation.collections.ReadAndUpdateCollectionOperation;
 import io.stargate.sgv2.jsonapi.service.projection.DocumentProjector;
 import io.stargate.sgv2.jsonapi.service.resolver.matcher.CollectionFilterResolver;
+import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionBackend;
 import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionSchemaObject;
 import io.stargate.sgv2.jsonapi.service.shredding.collections.DocumentShredder;
 import io.stargate.sgv2.jsonapi.service.updater.DocumentUpdater;
@@ -73,7 +76,7 @@ public class FindOneAndReplaceCommandResolver implements CommandResolver<FindOne
     }
 
     //
-    FindCollectionOperation findCollectionOperation = getFindOperation(ctx, command);
+    CollectionDocumentFinder findCollectionOperation = getFindOperation(ctx, command);
 
     final DocumentProjector documentProjector = command.buildProjector();
     DocumentUpdater documentUpdater = DocumentUpdater.construct(command.replacementDocument());
@@ -98,7 +101,7 @@ public class FindOneAndReplaceCommandResolver implements CommandResolver<FindOne
         operationsConfig.lwt().retries());
   }
 
-  private FindCollectionOperation getFindOperation(
+  private CollectionDocumentFinder getFindOperation(
       CommandContext<CollectionSchemaObject> commandContext, FindOneAndReplaceCommand command) {
 
     var dbLogicalExpression = collectionFilterResolver.resolve(commandContext, command).target();
@@ -116,6 +119,18 @@ public class FindOneAndReplaceCommandResolver implements CommandResolver<FindOne
         command,
         dbLogicalExpression,
         indexUsage);
+
+    if (commandContext.schemaObject().backend() == CollectionBackend.JSON_INDEX) {
+      return JsonIndexFindOperation.single(
+              commandContext,
+              command.filterClause(commandContext),
+              command.sortClause(commandContext),
+              DocumentProjector.includeAllProjector(),
+              CollectionReadType.DOCUMENT,
+              objectMapper,
+              operationsConfig)
+          .forWrite(operationsConfig.jsonIndexWaitForRefresh());
+    }
     if (vector != null) {
       return FindCollectionOperation.vsearchSingle(
           commandContext,

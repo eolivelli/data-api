@@ -1,0 +1,129 @@
+package io.stargate.sgv2.jsonapi.service.operation.collections;
+
+import static io.stargate.sgv2.jsonapi.exception.ErrorFormatters.errVars;
+import static io.stargate.sgv2.jsonapi.util.CqlIdentifierUtil.cqlIdentifierToMessageString;
+
+import com.datastax.oss.driver.api.core.CqlIdentifier;
+import com.datastax.oss.driver.api.core.cql.AsyncResultSet;
+import com.datastax.oss.driver.api.core.metadata.Metadata;
+import com.datastax.oss.driver.api.core.metadata.schema.TableMetadata;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.smallrye.mutiny.Uni;
+import io.stargate.sgv2.jsonapi.api.model.command.CommandResult;
+import io.stargate.sgv2.jsonapi.api.request.RequestContext;
+import io.stargate.sgv2.jsonapi.exception.SchemaException;
+import io.stargate.sgv2.jsonapi.service.cqldriver.executor.QueryExecutor;
+import io.stargate.sgv2.jsonapi.service.operation.Operation;
+import io.stargate.sgv2.jsonapi.service.schema.EmbeddingSourceModel;
+import io.stargate.sgv2.jsonapi.service.schema.SimilarityFunction;
+import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionSchemaObject;
+import io.stargate.sgv2.jsonapi.service.schema.collections.JsonIndexCollectionSchema;
+import java.time.Duration;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Supplier;
+
+/**
+ * Creates a collection of the JSON index backend: the table, then its index, both {@code IF NOT
+ * EXISTS}, so that running it again completes a creation that stopped half way. It returns when the
+ * index serves.
+ *
+ * <p>Not done yet: the limits on collections and indexes of the database, the comparison of the
+ * options with those of an existing collection.
+ *
+ * @param definition the operation for a super shredding collection with the same options, used for
+ *     the table comment, which has the same form with the backend added
+ */
+public record CreateJsonIndexCollectionOperation(CreateCollectionOperation definition)
+    implements Operation<CollectionSchemaObject> {
+
+  private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+  private static final Duration PROBE_INTERVAL = Duration.ofMillis(50);
+  private static final Duration PROBE_TIMEOUT = Duration.ofSeconds(30);
+
+  @Override
+  public Uni<Supplier<CommandResult>> execute(
+      RequestContext requestContext, QueryExecutor queryExecutor) {
+
+    var keyspace = definition.commandContext().schemaObject().identifier().keyspace();
+    var table = definition.collectionName();
+    var comment = JsonIndexCollectionSchema.commentWithBackend(definition.generateTableComment());
+    var delay = Duration.ofMillis(definition.ddlDelayMillis());
+
+    return queryExecutor
+        .getDriverMetadata(requestContext)
+        .map(Metadata::getKeyspaces)
+        .flatMap(
+            keyspaces -> {
+              var keyspaceMetadata = keyspaces.get(keyspace);
+              if (keyspaceMetadata == null) {
+                return Uni.createFrom()
+                    .failure(
+                        SchemaException.Code.UNKNOWN_KEYSPACE.get(
+                            errVars(definition.commandContext().schemaObject())));
+              }
+              TableMetadata existing = keyspaceMetadata.getTable(table).orElse(null);
+              if (existing != null && !JsonIndexCollectionSchema.isCollection(existing)) {
+                return Uni.createFrom()
+                    .failure(
+                        SchemaException.Code.EXISTING_TABLE_NOT_DATA_API_COLLECTION.get(
+                            Map.of("tableName", cqlIdentifierToMessageString(table))));
+              }
+              if (existing != null && !sameSettings(requestContext, existing, comment)) {
+                return Uni.createFrom()
+                    .failure(
+                        SchemaException.Code.EXISTING_COLLECTION_DIFFERENT_SETTINGS.get(
+                            Map.of("collectionName", cqlIdentifierToMessageString(table))));
+              }
+              return queryExecutor.executeCreateSchemaChange(
+                  requestContext, JsonIndexCollectionSchema.createTable(keyspace, table, comment));
+            })
+        .flatMap(
+            created ->
+                delay.isZero()
+                    ? Uni.createFrom().item(created)
+                    : Uni.createFrom().item(created).onItem().delayIt().by(delay))
+        .flatMap(
+            ignored ->
+                queryExecutor.executeCreateSchemaChange(
+                    requestContext, JsonIndexCollectionSchema.createIndex(keyspace, table)))
+        .flatMap(ignored -> awaitQueryable(requestContext, queryExecutor, keyspace, table))
+        .map(ignored -> new SchemaChangeResult(true));
+  }
+
+  /** Whether the collection that exists has the options of this command. */
+  private static boolean sameSettings(
+      RequestContext requestContext, TableMetadata existing, String comment) {
+    var existingSettings =
+        CollectionSchemaObject.getCollectionSettings(requestContext, existing, OBJECT_MAPPER);
+    var newSettings =
+        CollectionSchemaObject.createCollectionSettings(
+            requestContext,
+            existing,
+            false,
+            0,
+            SimilarityFunction.fromApiNameOrDefault(null).orElseThrow(),
+            EmbeddingSourceModel.fromApiNameOrDefault(null).orElseThrow(),
+            comment,
+            OBJECT_MAPPER);
+    return existingSettings.equals(newSettings);
+  }
+
+  /**
+   * Completes when the index of the collection answers a query. The read is at the consistency of
+   * reads: with several nodes it does not prove that each of them serves.
+   */
+  static Uni<AsyncResultSet> awaitQueryable(
+      RequestContext requestContext,
+      QueryExecutor queryExecutor,
+      CqlIdentifier keyspace,
+      CqlIdentifier table) {
+    var probe = JsonIndexStatements.probe(keyspace, table);
+    return Uni.createFrom()
+        .deferred(() -> queryExecutor.executeRead(requestContext, probe, Optional.empty(), 1))
+        .onFailure()
+        .retry()
+        .withBackOff(PROBE_INTERVAL, PROBE_INTERVAL.multipliedBy(10))
+        .expireIn(PROBE_TIMEOUT.toMillis());
+  }
+}

@@ -8,11 +8,14 @@ import io.stargate.sgv2.jsonapi.api.v1.metrics.JsonApiMetricsConfig;
 import io.stargate.sgv2.jsonapi.config.OperationsConfig;
 import io.stargate.sgv2.jsonapi.service.embedding.DataVectorizerService;
 import io.stargate.sgv2.jsonapi.service.operation.Operation;
+import io.stargate.sgv2.jsonapi.service.operation.collections.CollectionDocumentFinder;
 import io.stargate.sgv2.jsonapi.service.operation.collections.CollectionReadType;
 import io.stargate.sgv2.jsonapi.service.operation.collections.FindCollectionOperation;
+import io.stargate.sgv2.jsonapi.service.operation.collections.JsonIndexFindOperation;
 import io.stargate.sgv2.jsonapi.service.operation.collections.ReadAndUpdateCollectionOperation;
 import io.stargate.sgv2.jsonapi.service.projection.DocumentProjector;
 import io.stargate.sgv2.jsonapi.service.resolver.matcher.CollectionFilterResolver;
+import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionBackend;
 import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionSchemaObject;
 import io.stargate.sgv2.jsonapi.service.shredding.collections.DocumentShredder;
 import io.stargate.sgv2.jsonapi.service.updater.DocumentUpdater;
@@ -60,7 +63,7 @@ public class UpdateManyCommandResolver implements CommandResolver<UpdateManyComm
   @Override
   public Operation<CollectionSchemaObject> resolveCollectionCommand(
       CommandContext<CollectionSchemaObject> ctx, UpdateManyCommand command) {
-    FindCollectionOperation findCollectionOperation = getFindOperation(ctx, command);
+    CollectionDocumentFinder findCollectionOperation = getFindOperation(ctx, command);
 
     DocumentUpdater documentUpdater = DocumentUpdater.construct(command.updateClause());
 
@@ -83,7 +86,7 @@ public class UpdateManyCommandResolver implements CommandResolver<UpdateManyComm
         operationsConfig.lwt().retries());
   }
 
-  private FindCollectionOperation getFindOperation(
+  private CollectionDocumentFinder getFindOperation(
       CommandContext<CollectionSchemaObject> commandContext, UpdateManyCommand command) {
     var dbLogicalExpression = collectionFilterResolver.resolve(commandContext, command).target();
 
@@ -95,6 +98,20 @@ public class UpdateManyCommandResolver implements CommandResolver<UpdateManyComm
         command,
         dbLogicalExpression,
         commandContext.schemaObject().newIndexUsage());
+
+    if (commandContext.schemaObject().backend() == CollectionBackend.JSON_INDEX) {
+      return JsonIndexFindOperation.unsorted(
+              commandContext,
+              command.filterClause(commandContext),
+              DocumentProjector.includeAllProjector(),
+              null != command.options() ? command.options().pageState() : null,
+              Integer.MAX_VALUE,
+              operationsConfig.defaultPageSize(),
+              CollectionReadType.DOCUMENT,
+              objectMapper,
+              false)
+          .forWrite(operationsConfig.jsonIndexWaitForRefresh());
+    }
     return FindCollectionOperation.unsorted(
         commandContext,
         dbLogicalExpression,

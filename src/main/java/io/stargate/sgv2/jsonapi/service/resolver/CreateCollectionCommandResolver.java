@@ -3,6 +3,7 @@ package io.stargate.sgv2.jsonapi.service.resolver;
 import static io.stargate.sgv2.jsonapi.util.ApiOptionUtils.getOrDefault;
 import static io.stargate.sgv2.jsonapi.util.CqlIdentifierUtil.cqlIdentifierFromUserInput;
 
+import com.datastax.oss.driver.api.core.CqlIdentifier;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.annotations.VisibleForTesting;
 import io.stargate.sgv2.jsonapi.api.model.command.CommandContext;
@@ -11,10 +12,12 @@ import io.stargate.sgv2.jsonapi.api.model.command.impl.VectorizeConfig;
 import io.stargate.sgv2.jsonapi.config.DatabaseLimitsConfig;
 import io.stargate.sgv2.jsonapi.config.DocumentLimitsConfig;
 import io.stargate.sgv2.jsonapi.config.OperationsConfig;
+import io.stargate.sgv2.jsonapi.config.feature.ApiFeature;
 import io.stargate.sgv2.jsonapi.exception.APIException;
 import io.stargate.sgv2.jsonapi.exception.SchemaException;
 import io.stargate.sgv2.jsonapi.service.operation.Operation;
 import io.stargate.sgv2.jsonapi.service.operation.collections.CreateCollectionOperation;
+import io.stargate.sgv2.jsonapi.service.operation.collections.CreateJsonIndexCollectionOperation;
 import io.stargate.sgv2.jsonapi.service.reranking.configuration.RerankingProvidersConfig;
 import io.stargate.sgv2.jsonapi.service.schema.EmbeddingSourceModel;
 import io.stargate.sgv2.jsonapi.service.schema.KeyspaceSchemaObject;
@@ -98,6 +101,11 @@ public class CreateCollectionCommandResolver implements CommandResolver<CreateCo
             rerankingProvidersConfig,
             context.versionedSchema().rerankDef());
 
+    if (context.apiFeatures().isFeatureEnabled(ApiFeature.JSON_INDEX)) {
+      return resolveJsonIndexCollection(
+          context, command, collectionName, docIdDesc, vectorSearchDesc, indexingDesc);
+    }
+
     return new CreateCollectionOperation(
         context,
         dbLimitsConfig,
@@ -110,6 +118,55 @@ public class CreateCollectionCommandResolver implements CommandResolver<CreateCo
         vectorSearchDesc,
         lexicalDef,
         rerankDef);
+  }
+
+  /**
+   * A collection on the JSON index backend. Vector search, lexical search and reranking are not
+   * available on it yet: asking for one is an error, and the last two are stored as disabled.
+   */
+  private Operation resolveJsonIndexCollection(
+      CommandContext<KeyspaceSchemaObject> context,
+      CreateCollectionCommand command,
+      CqlIdentifier collectionName,
+      CreateCollectionCommand.Options.DocIdDesc docIdDesc,
+      CreateCollectionCommand.Options.VectorSearchDesc vectorSearchDesc,
+      CreateCollectionCommand.Options.IndexingDesc indexingDesc) {
+
+    var lexicalDesc =
+        getOrDefault(command.options(), CreateCollectionCommand.Options::lexical, null);
+    var rerankDesc = getOrDefault(command.options(), CreateCollectionCommand.Options::rerank, null);
+    if (vectorSearchDesc != null
+        || (lexicalDesc != null && Boolean.TRUE.equals(lexicalDesc.enabled()))
+        || (rerankDesc != null && Boolean.TRUE.equals(rerankDesc.enabled()))) {
+      throw SchemaException.Code.INVALID_CREATE_COLLECTION_OPTIONS.get(
+          "message",
+          "'vector', 'lexical' and 'rerank' are not supported by JSON index collections");
+    }
+
+    var disabledLexical =
+        CollectionLexicalDef.fromApiDesc(
+            objectMapper,
+            new CreateCollectionCommand.Options.LexicalDesc(false, null),
+            context.versionedSchema().lexicalDef());
+    var disabledRerank =
+        CollectionRerankDef.fromApiDesc(
+            new CreateCollectionCommand.Options.RerankDesc(false, null),
+            rerankingProvidersConfig,
+            context.versionedSchema().rerankDef());
+
+    return new CreateJsonIndexCollectionOperation(
+        new CreateCollectionOperation(
+            context,
+            dbLimitsConfig,
+            context.cqlSessionCache(),
+            collectionName,
+            operationsConfig.databaseConfig().ddlDelayMillis(),
+            operationsConfig.tooManyIndexesRollbackEnabled(),
+            docIdDesc,
+            indexingDesc,
+            null,
+            disabledLexical,
+            disabledRerank));
   }
 
   /**

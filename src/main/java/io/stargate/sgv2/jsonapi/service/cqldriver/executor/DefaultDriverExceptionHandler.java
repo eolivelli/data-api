@@ -12,6 +12,8 @@ import com.datastax.oss.driver.api.core.servererrors.*;
 import io.stargate.sgv2.jsonapi.exception.APIException;
 import io.stargate.sgv2.jsonapi.exception.APISecurityException;
 import io.stargate.sgv2.jsonapi.exception.DatabaseException;
+import io.stargate.sgv2.jsonapi.exception.DocumentException;
+import io.stargate.sgv2.jsonapi.exception.FilterException;
 import io.stargate.sgv2.jsonapi.service.schema.SchemaObject;
 import io.stargate.sgv2.jsonapi.util.CqlPrintUtil;
 import java.util.*;
@@ -249,6 +251,16 @@ public class DefaultDriverExceptionHandler<SchemaT extends SchemaObject>
    */
   @Override
   public RuntimeException handle(InvalidQueryException exception) {
+    // refusals of a JSON index: of a document for one of its limits, or of the filter of a read
+    String message = String.valueOf(exception.getMessage());
+    if (message.startsWith(JSON_INDEX_DOCUMENT_REFUSED)) {
+      return DocumentException.Code.SHRED_DOC_LIMIT_VIOLATION.get(
+          Map.of("errorMessage", jsonIndexReason(message)));
+    }
+    if (message.startsWith(JSON_INDEX_EXPRESSION_REFUSED)) {
+      return FilterException.Code.FILTER_INVALID_EXPRESSION.get(
+          Map.of("message", jsonIndexReason(message)));
+    }
     return DatabaseException.Code.INVALID_DATABASE_QUERY.get(
         errVars(
             schemaObject,
@@ -559,5 +571,15 @@ public class DefaultDriverExceptionHandler<SchemaT extends SchemaObject>
     /** Signature of the constructor for the handler. */
     DriverExceptionHandler apply(
         T schemaObject, SimpleStatement statement, CqlIdentifier identifier);
+  }
+
+  // Messages of the index start with these, then its name, a colon and the reason.
+  private static final String JSON_INDEX_DOCUMENT_REFUSED = "Invalid document for the JSON index ";
+  private static final String JSON_INDEX_EXPRESSION_REFUSED = "The expression of the JSON index ";
+
+  private static String jsonIndexReason(String message) {
+    int colon = message.indexOf(": ");
+    String reason = colon < 0 ? message : message.substring(colon + 2);
+    return reason.endsWith(".") ? reason.substring(0, reason.length() - 1) : reason;
   }
 }

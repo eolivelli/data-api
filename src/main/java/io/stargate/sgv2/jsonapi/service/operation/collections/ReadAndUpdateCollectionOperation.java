@@ -17,6 +17,7 @@ import io.stargate.sgv2.jsonapi.service.cqldriver.serializer.CQLBindValues;
 import io.stargate.sgv2.jsonapi.service.embedding.DataVectorizerService;
 import io.stargate.sgv2.jsonapi.service.operation.filters.collection.IDCollectionFilter;
 import io.stargate.sgv2.jsonapi.service.projection.DocumentProjector;
+import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionBackend;
 import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionSchemaObject;
 import io.stargate.sgv2.jsonapi.service.shredding.collections.DocumentId;
 import io.stargate.sgv2.jsonapi.service.shredding.collections.DocumentShredder;
@@ -44,7 +45,7 @@ import java.util.function.Supplier;
  */
 public record ReadAndUpdateCollectionOperation(
     CommandContext<CollectionSchemaObject> commandContext,
-    FindCollectionOperation findCollectionOperation,
+    CollectionDocumentFinder findCollectionOperation,
     DocumentUpdater documentUpdater,
     DataVectorizerService dataVectorizerService,
     boolean returnDocumentInResponse,
@@ -265,11 +266,13 @@ public record ReadAndUpdateCollectionOperation(
     var lexicalEnabled = commandContext().schemaObject().lexicalDef().enabled();
 
     final SimpleStatement updateQuery =
-        bindUpdateValues(
-            buildUpdateQuery(vectorEnabled, lexicalEnabled),
-            writableShreddedDocument,
-            vectorEnabled,
-            lexicalEnabled);
+        commandContext().schemaObject().backend() == CollectionBackend.JSON_INDEX
+            ? JsonIndexStatements.update(commandContext().schemaObject(), writableShreddedDocument)
+            : bindUpdateValues(
+                buildUpdateQuery(vectorEnabled, lexicalEnabled),
+                writableShreddedDocument,
+                vectorEnabled,
+                lexicalEnabled);
     return queryExecutor
         .executeWrite(dataApiRequestInfo, updateQuery)
         .onItem()

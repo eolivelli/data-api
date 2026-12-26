@@ -29,7 +29,7 @@ import java.util.function.Supplier;
  */
 public record DeleteCollectionOperation(
     CommandContext<CollectionSchemaObject> commandContext,
-    FindCollectionOperation findCollectionOperation,
+    CollectionDocumentFinder findCollectionOperation,
     /**
      * Added parameter to pass number of document to be deleted, this is needed because read
      * documents limit changed to deleteLimit + 1
@@ -43,7 +43,7 @@ public record DeleteCollectionOperation(
 
   public static DeleteCollectionOperation deleteOneAndReturn(
       CommandContext<CollectionSchemaObject> commandContext,
-      FindCollectionOperation findCollectionOperation,
+      CollectionDocumentFinder findCollectionOperation,
       int retryLimit,
       DocumentProjector resultProjection) {
     return new DeleteCollectionOperation(
@@ -52,7 +52,7 @@ public record DeleteCollectionOperation(
 
   public static DeleteCollectionOperation delete(
       CommandContext<CollectionSchemaObject> commandContext,
-      FindCollectionOperation findCollectionOperation,
+      CollectionDocumentFinder findCollectionOperation,
       int deleteLimit,
       int retryLimit) {
     return new DeleteCollectionOperation(

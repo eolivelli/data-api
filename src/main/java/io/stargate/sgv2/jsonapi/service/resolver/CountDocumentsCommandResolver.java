@@ -7,8 +7,10 @@ import io.stargate.sgv2.jsonapi.api.v1.metrics.JsonApiMetricsConfig;
 import io.stargate.sgv2.jsonapi.config.OperationsConfig;
 import io.stargate.sgv2.jsonapi.service.operation.Operation;
 import io.stargate.sgv2.jsonapi.service.operation.collections.CountCollectionOperation;
+import io.stargate.sgv2.jsonapi.service.operation.collections.JsonIndexCountOperation;
 import io.stargate.sgv2.jsonapi.service.operation.query.DBLogicalExpression;
 import io.stargate.sgv2.jsonapi.service.resolver.matcher.CollectionFilterResolver;
+import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionBackend;
 import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionSchemaObject;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -54,6 +56,14 @@ public class CountDocumentsCommandResolver implements CommandResolver<CountDocum
         command,
         dbLogicalExpression,
         commandContext.schemaObject().newIndexUsage());
+
+    if (commandContext.schemaObject().backend() == CollectionBackend.JSON_INDEX) {
+      return new JsonIndexCountOperation(
+          commandContext,
+          command.filterClause(commandContext),
+          operationsConfig.defaultCountPageSize(),
+          operationsConfig.maxCountLimit());
+    }
 
     return new CountCollectionOperation(
         commandContext,

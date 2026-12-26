@@ -17,6 +17,7 @@ import io.stargate.sgv2.jsonapi.service.cqldriver.executor.QueryExecutor;
 import io.stargate.sgv2.jsonapi.service.operation.Operation;
 import io.stargate.sgv2.jsonapi.service.schema.KeyspaceSchemaObject;
 import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionSchemaObject;
+import io.stargate.sgv2.jsonapi.service.schema.collections.JsonIndexCollectionSchema;
 import io.stargate.sgv2.jsonapi.service.schema.collections.spec.SuperShreddingTablePredicate;
 import java.util.List;
 import java.util.function.Supplier;
@@ -71,7 +72,10 @@ public record FindCollectionsCollectionOperation(
               }
               var collections =
                   keyspaceMetadata.getTables().values().stream()
-                      .filter(tableMatcher)
+                      .filter(
+                          table ->
+                              tableMatcher.test(table)
+                                  || JsonIndexCollectionSchema.isCollection(table))
                       .map(
                           table ->
                               CollectionSchemaObject.getCollectionSettings(

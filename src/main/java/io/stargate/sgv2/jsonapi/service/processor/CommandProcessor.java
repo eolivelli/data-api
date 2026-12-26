@@ -8,15 +8,19 @@ import io.stargate.sgv2.jsonapi.api.model.command.CommandErrorFactory;
 import io.stargate.sgv2.jsonapi.api.model.command.CommandResult;
 import io.stargate.sgv2.jsonapi.api.model.command.DeprecatedCommand;
 import io.stargate.sgv2.jsonapi.api.model.command.tracing.TraceMessage;
+import io.stargate.sgv2.jsonapi.config.OperationsConfig;
 import io.stargate.sgv2.jsonapi.exception.APIException;
 import io.stargate.sgv2.jsonapi.exception.ExceptionFlags;
 import io.stargate.sgv2.jsonapi.service.embedding.DataVectorizerService;
 import io.stargate.sgv2.jsonapi.service.operation.Operation;
 import io.stargate.sgv2.jsonapi.service.resolver.CommandResolverService;
 import io.stargate.sgv2.jsonapi.service.schema.SchemaObject;
+import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionBackend;
+import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionSchemaObject;
 import io.stargate.sgv2.jsonapi.util.recordable.PrettyPrintable;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import java.time.Duration;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -86,6 +90,7 @@ public class CommandProcessor {
 
         // Step 4: Execute the operation (asynchronous)
         .flatMap(operation -> operation.execute(commandContext))
+        .flatMap(result -> settleJsonIndex(commandContext, result))
 
         // Step 5: Handle any failures from the preceding steps
         .onFailure()
@@ -207,5 +212,16 @@ public class CommandProcessor {
           CommandErrorFactory.create(deprecatedCommand.getDeprecationWarning()));
     }
     return commandResult;
+  }
+
+  /** See {@link OperationsConfig#jsonIndexSettleMillis()}. */
+  private static <T> Uni<T> settleJsonIndex(CommandContext<?> commandContext, T result) {
+    int millis = commandContext.config().get(OperationsConfig.class).jsonIndexSettleMillis();
+    if (millis > 0
+        && commandContext.schemaObject() instanceof CollectionSchemaObject collection
+        && collection.backend() == CollectionBackend.JSON_INDEX) {
+      return Uni.createFrom().item(result).onItem().delayIt().by(Duration.ofMillis(millis));
+    }
+    return Uni.createFrom().item(result);
   }
 }

@@ -12,9 +12,11 @@ import io.stargate.sgv2.jsonapi.api.v1.metrics.JsonApiMetricsConfig;
 import io.stargate.sgv2.jsonapi.config.OperationsConfig;
 import io.stargate.sgv2.jsonapi.exception.SortException;
 import io.stargate.sgv2.jsonapi.service.operation.*;
+import io.stargate.sgv2.jsonapi.service.operation.collections.CollectionDocumentFinder;
 import io.stargate.sgv2.jsonapi.service.operation.collections.CollectionReadType;
 import io.stargate.sgv2.jsonapi.service.operation.collections.DeleteCollectionOperation;
 import io.stargate.sgv2.jsonapi.service.operation.collections.FindCollectionOperation;
+import io.stargate.sgv2.jsonapi.service.operation.collections.JsonIndexFindOperation;
 import io.stargate.sgv2.jsonapi.service.operation.tables.*;
 import io.stargate.sgv2.jsonapi.service.operation.tasks.TaskGroup;
 import io.stargate.sgv2.jsonapi.service.operation.tasks.TaskOperation;
@@ -22,6 +24,7 @@ import io.stargate.sgv2.jsonapi.service.projection.DocumentProjector;
 import io.stargate.sgv2.jsonapi.service.resolver.matcher.CollectionFilterResolver;
 import io.stargate.sgv2.jsonapi.service.resolver.matcher.FilterResolver;
 import io.stargate.sgv2.jsonapi.service.resolver.matcher.TableFilterResolver;
+import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionBackend;
 import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionSchemaObject;
 import io.stargate.sgv2.jsonapi.service.schema.tables.TableSchemaObject;
 import io.stargate.sgv2.jsonapi.util.SortClauseUtil;
@@ -90,7 +93,7 @@ public class DeleteOneCommandResolver implements CommandResolver<DeleteOneComman
   public Operation<CollectionSchemaObject> resolveCollectionCommand(
       CommandContext<CollectionSchemaObject> ctx, DeleteOneCommand command) {
 
-    FindCollectionOperation findCollectionOperation = getFindOperation(ctx, command);
+    CollectionDocumentFinder findCollectionOperation = getFindOperation(ctx, command);
     return DeleteCollectionOperation.delete(
         ctx, findCollectionOperation, 1, operationsConfig.lwt().retries());
   }
@@ -100,7 +103,7 @@ public class DeleteOneCommandResolver implements CommandResolver<DeleteOneComman
     return DeleteOneCommand.class;
   }
 
-  private FindCollectionOperation getFindOperation(
+  private CollectionDocumentFinder getFindOperation(
       CommandContext<CollectionSchemaObject> commandContext, DeleteOneCommand command) {
 
     var dbLogicalExpression = collectionFilterResolver.resolve(commandContext, command).target();
@@ -121,6 +124,18 @@ public class DeleteOneCommandResolver implements CommandResolver<DeleteOneComman
         command,
         dbLogicalExpression,
         indexUsage);
+
+    if (commandContext.schemaObject().backend() == CollectionBackend.JSON_INDEX) {
+      return JsonIndexFindOperation.single(
+              commandContext,
+              command.filterClause(commandContext),
+              command.sortClause(commandContext),
+              DocumentProjector.includeAllProjector(),
+              CollectionReadType.KEY,
+              objectMapper,
+              operationsConfig)
+          .forWrite(operationsConfig.jsonIndexWaitForRefresh());
+    }
     if (vector != null) {
       return FindCollectionOperation.vsearchSingle(
           commandContext,

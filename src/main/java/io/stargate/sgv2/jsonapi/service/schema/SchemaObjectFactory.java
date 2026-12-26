@@ -11,6 +11,7 @@ import io.stargate.sgv2.jsonapi.exception.SchemaException;
 import io.stargate.sgv2.jsonapi.service.cqldriver.CQLSessionCache;
 import io.stargate.sgv2.jsonapi.service.cqldriver.executor.*;
 import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionSchemaObject;
+import io.stargate.sgv2.jsonapi.service.schema.collections.JsonIndexCollectionSchema;
 import io.stargate.sgv2.jsonapi.service.schema.collections.spec.SuperShreddingTablePredicate;
 import io.stargate.sgv2.jsonapi.service.schema.tables.TableBasedSchemaObject;
 import io.stargate.sgv2.jsonapi.service.schema.tables.TableSchemaObject;
@@ -134,6 +135,7 @@ public class SchemaObjectFactory implements SchemaObjectCache.SchemaObjectFactor
                                     vars -> vars.put("allTables", errFmtJoin(allTables))));
                           });
               return IS_COLLECTION_PREDICATE.test(tableMetadata)
+                      || JsonIndexCollectionSchema.isCollection(tableMetadata)
                   ? CollectionSchemaObject.getCollectionSettings(
                       requestContext, tableMetadata, OBJECT_MAPPER)
                   : TableSchemaObject.from(requestContext.tenant(), tableMetadata, OBJECT_MAPPER);

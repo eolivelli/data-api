@@ -61,6 +61,15 @@ public enum ApiFeature {
   MCP("mcp", false),
 
   /**
+   * JSON index collections: if enabled, createCollection creates the collection on the JSON index
+   * backend, one row per document with a single index on the document, instead of the super
+   * shredding one. Collections that exist keep their backend, with the flag on or off.
+   *
+   * <p>Disabled by default.
+   */
+  JSON_INDEX("json-index", false),
+
+  /**
    * The request will return a trace of the processing that includes a message of the steps taken,
    * but excludes the data of the message which can be large.
    */

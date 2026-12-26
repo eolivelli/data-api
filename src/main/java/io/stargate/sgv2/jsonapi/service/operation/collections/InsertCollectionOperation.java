@@ -13,6 +13,7 @@ import io.stargate.sgv2.jsonapi.exception.SchemaException;
 import io.stargate.sgv2.jsonapi.service.cqldriver.executor.QueryExecutor;
 import io.stargate.sgv2.jsonapi.service.cqldriver.serializer.CQLBindValues;
 import io.stargate.sgv2.jsonapi.service.operation.InsertOperationPage;
+import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionBackend;
 import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionSchemaObject;
 import io.stargate.sgv2.jsonapi.service.shredding.collections.DocumentId;
 import io.stargate.sgv2.jsonapi.service.shredding.collections.WritableShreddedDocument;
@@ -168,12 +169,14 @@ public record InsertCollectionOperation(
     // bind and execute
     final WritableShreddedDocument doc = insertion.document;
     SimpleStatement boundStatement =
-        bindInsertValues(
-            query,
-            doc,
-            vectorEnabled,
-            offlineMode,
-            commandContext().schemaObject().lexicalDef().enabled());
+        commandContext().schemaObject().backend() == CollectionBackend.JSON_INDEX
+            ? JsonIndexStatements.insert(commandContext().schemaObject(), doc, !offlineMode)
+            : bindInsertValues(
+                query,
+                doc,
+                vectorEnabled,
+                offlineMode,
+                commandContext().schemaObject().lexicalDef().enabled());
     return queryExecutor
         .executeWrite(dataApiRequestInfo, boundStatement)
 

@@ -7,6 +7,7 @@ import io.stargate.sgv2.jsonapi.api.model.command.CommandResult;
 import io.stargate.sgv2.jsonapi.api.request.RequestContext;
 import io.stargate.sgv2.jsonapi.service.cqldriver.executor.QueryExecutor;
 import io.stargate.sgv2.jsonapi.service.operation.Operation;
+import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionBackend;
 import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionSchemaObject;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
@@ -35,6 +36,15 @@ public record TruncateCollectionOperation(CommandContext<CollectionSchemaObject>
     // execute
     return queryExecutor
         .executeTruncateSchemaChange(dataApiRequestInfo, query)
+        .flatMap(
+            result ->
+                context.schemaObject().backend() == CollectionBackend.JSON_INDEX
+                    ? CreateJsonIndexCollectionOperation.awaitQueryable(
+                        dataApiRequestInfo,
+                        queryExecutor,
+                        context.schemaObject().identifier().keyspace(),
+                        context.schemaObject().identifier().table())
+                    : Uni.createFrom().item(result))
 
         // if we have a result always respond positively
         .map(any -> new DeleteOperationPage(null, false, false, false));
