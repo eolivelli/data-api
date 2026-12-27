@@ -143,7 +143,8 @@ public class FindCommandResolver implements CommandResolver<FindCommand> {
                 skip,
                 operationsConfig.maxDocumentSortCount(),
                 false,
-                operationsConfig.jsonIndexSortInIndex())
+                operationsConfig.jsonIndexSortInIndex(),
+                operationsConfig.jsonIndexSortTiesById())
             .waitingForRefresh(operationsConfig.jsonIndexWaitForRefreshOnRead());
       }
       return JsonIndexFindOperation.unsorted(

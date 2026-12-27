@@ -19,14 +19,16 @@ class JsonIndexStatementsTest {
     filter.putObject("a").put("$eq", 1);
     assertThat(
             JsonIndexStatements.sortedExpression(
-                filter, List.of(by("age", false), by("name", true)), 20))
+                filter, List.of(by("age", false), by("name", true)), 20, true))
         .isEqualTo(
             "{\"filter\":{\"a\":{\"$eq\":1}},\"sort\":{\"age\":-1,\"name\":1,\"_id\":1},\"skip\":20}");
   }
 
   @Test
   void sortedExpressionKeepsTheDirectionOfTheId() {
-    assertThat(JsonIndexStatements.sortedExpression(null, List.of(by("_id", false)), 0))
+    assertThat(JsonIndexStatements.sortedExpression(null, List.of(by("_id", false)), 0, true))
         .isEqualTo("{\"sort\":{\"_id\":-1}}");
+    assertThat(JsonIndexStatements.sortedExpression(null, List.of(by("age", true)), 0, false))
+        .isEqualTo("{\"sort\":{\"age\":1}}");
   }
 }

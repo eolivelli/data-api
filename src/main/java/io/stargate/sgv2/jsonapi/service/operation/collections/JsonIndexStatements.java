@@ -104,6 +104,7 @@ public final class JsonIndexStatements {
    *
    * @param filter filter of the index expression, null for every document
    * @param orderBy sort paths of the index, or {@code _id}
+   * @param tiesById whether documents with equal sort values come in the order of their ids
    */
   public static SimpleStatement selectSorted(
       CollectionSchemaObject schema,
@@ -111,7 +112,8 @@ public final class JsonIndexStatements {
       ObjectNode filter,
       List<FindCollectionOperation.OrderBy> orderBy,
       int skip,
-      int limit) {
+      int limit,
+      boolean tiesById) {
     return SimpleStatement.newInstance(
         "SELECT %s FROM %s WHERE expr(%s, ?) LIMIT %d"
             .formatted(
@@ -119,12 +121,15 @@ public final class JsonIndexStatements {
                 table(schema),
                 JsonIndexCollectionSchema.indexName(schema.identifier().table()).asCql(false),
                 limit),
-        sortedExpression(filter, orderBy, skip));
+        sortedExpression(filter, orderBy, skip, tiesById));
   }
 
   /** The JSON of an index expression with a sort. */
   static String sortedExpression(
-      ObjectNode filter, List<FindCollectionOperation.OrderBy> orderBy, int skip) {
+      ObjectNode filter,
+      List<FindCollectionOperation.OrderBy> orderBy,
+      int skip,
+      boolean tiesById) {
     ObjectNode expression = JsonNodeFactory.instance.objectNode();
     if (filter != null) {
       expression.set("filter", filter);
@@ -133,7 +138,7 @@ public final class JsonIndexStatements {
     orderBy.forEach(order -> sort.put(order.column(), order.ascending() ? 1 : -1));
     // equal documents in the order of their ids, as the sort in memory has them: the index has them
     // in the order of their tokens
-    if (!sort.has(DocumentConstants.Fields.DOC_ID)) {
+    if (tiesById && !sort.has(DocumentConstants.Fields.DOC_ID)) {
       sort.put(DocumentConstants.Fields.DOC_ID, 1);
     }
     if (skip > 0) {

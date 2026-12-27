@@ -191,6 +191,16 @@ public interface OperationsConfig {
   boolean jsonIndexSortInIndex();
 
   /**
+   * Whether a sort in the index of a JSON index collection returns the documents with equal sort
+   * values in the order of their <code>_id</code>, as the sort in memory does. When <code>false
+   * </code> they come in the order of the index, which is stable but not the one of <code>_id
+   * </code>, and the sort is cheaper on a path with few distinct values. Default is <code>true
+   * </code>.
+   */
+  @WithDefault("true")
+  boolean jsonIndexSortTiesById();
+
+  /**
    * The sort paths of a JSON index collection that is created without <code>options.sort</code>.
    * Default is none.
    */

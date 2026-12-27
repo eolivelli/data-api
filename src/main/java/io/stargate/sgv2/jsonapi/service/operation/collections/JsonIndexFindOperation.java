@@ -53,6 +53,7 @@ import java.util.function.Supplier;
  * @param waitForRefresh the read is the first step of a write by filter: it must see the writes
  *     acknowledged before it
  * @param sortInIndex whether a sort may run in the index; such a read does not wait for the refresh
+ * @param sortTiesById whether a sort in the index has equal documents in the order of their ids
  */
 public record JsonIndexFindOperation(
     CommandContext<CollectionSchemaObject> commandContext,
@@ -69,7 +70,8 @@ public record JsonIndexFindOperation(
     boolean singleResponse,
     boolean includeSortVector,
     boolean waitForRefresh,
-    boolean sortInIndex)
+    boolean sortInIndex,
+    boolean sortTiesById)
     implements CollectionReadOperation, CollectionDocumentFinder {
 
   public static JsonIndexFindOperation unsorted(
@@ -97,7 +99,8 @@ public record JsonIndexFindOperation(
         singleResponse,
         false,
         false,
-        false);
+        false,
+        true);
   }
 
   public static JsonIndexFindOperation sorted(
@@ -111,7 +114,8 @@ public record JsonIndexFindOperation(
       int skip,
       int maxSortReadLimit,
       boolean singleResponse,
-      boolean sortInIndex) {
+      boolean sortInIndex,
+      boolean sortTiesById) {
     return new JsonIndexFindOperation(
         commandContext,
         filterClause,
@@ -127,7 +131,8 @@ public record JsonIndexFindOperation(
         singleResponse,
         false,
         false,
-        sortInIndex);
+        sortInIndex,
+        sortTiesById);
   }
 
   /**
@@ -160,7 +165,8 @@ public record JsonIndexFindOperation(
           0,
           operationsConfig.maxDocumentSortCount(),
           true,
-          operationsConfig.jsonIndexSortInIndex());
+          operationsConfig.jsonIndexSortInIndex(),
+          operationsConfig.jsonIndexSortTiesById());
     }
     return unsorted(
         commandContext, filterClause, projection, null, 1, 1, readType, objectMapper, true);
@@ -183,7 +189,8 @@ public record JsonIndexFindOperation(
         singleResponse,
         includeSortVector,
         waitForRefresh,
-        sortInIndex);
+        sortInIndex,
+        sortTiesById);
   }
 
   /** The sorts that need an index this backend does not have yet. */
@@ -237,7 +244,13 @@ public record JsonIndexFindOperation(
     if (sorted && ids == null && sortsInIndex()) {
       var sortedStatement =
           JsonIndexStatements.selectSorted(
-              commandContext.schemaObject(), columns, translation.filter(), orderBy, skip, limit);
+              commandContext.schemaObject(),
+              columns,
+              translation.filter(),
+              orderBy,
+              skip,
+              limit,
+              sortTiesById);
       // one page with every row of the statement; a sort has no next page in the Data API
       return JsonIndexRetries.retrying(
               () ->
