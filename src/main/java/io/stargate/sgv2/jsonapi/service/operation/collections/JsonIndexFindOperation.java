@@ -52,7 +52,7 @@ import java.util.function.Supplier;
  * @param orderBy null for an unsorted read
  * @param waitForRefresh the read is the first step of a write by filter: it must see the writes
  *     acknowledged before it
- * @param sortInIndex whether a sort may run in the index; such a read does not wait for the refresh
+ * @param sortInIndex whether a sort may run in the index
  * @param sortTiesById whether a sort in the index has equal documents in the order of their ids
  */
 public record JsonIndexFindOperation(
@@ -250,7 +250,8 @@ public record JsonIndexFindOperation(
               orderBy,
               skip,
               limit,
-              sortTiesById);
+              sortTiesById,
+              waitForRefresh);
       // one page with every row of the statement; a sort has no next page in the Data API
       return JsonIndexRetries.retrying(
               () ->

@@ -184,8 +184,7 @@ public interface OperationsConfig {
   /**
    * Whether a sort on a JSON index collection runs in the index when every path of the sort is a
    * sort path of the collection (or <code>_id</code>). Otherwise, and when <code>false</code>, the
-   * sort runs in memory. A sort in the index does not wait for the index refresh: it can miss a
-   * write of the last seconds. Default is <code>false</code>.
+   * sort runs in memory. Default is <code>false</code>.
    */
   @WithDefault("false")
   boolean jsonIndexSortInIndex();

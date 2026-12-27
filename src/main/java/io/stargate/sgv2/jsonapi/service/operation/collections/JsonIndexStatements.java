@@ -100,11 +100,12 @@ public final class JsonIndexStatements {
 
   /**
    * A read in the order of the index: the {@code limit} first documents after {@code skip}. The
-   * index accepts no restriction on the key beside it, and no wait for its refresh.
+   * index accepts no restriction on the key beside it.
    *
    * @param filter filter of the index expression, null for every document
    * @param orderBy sort paths of the index, or {@code _id}
    * @param tiesById whether documents with equal sort values come in the order of their ids
+   * @param waitForRefresh whether the index waits until it has the writes acknowledged before
    */
   public static SimpleStatement selectSorted(
       CollectionSchemaObject schema,
@@ -113,7 +114,8 @@ public final class JsonIndexStatements {
       List<FindCollectionOperation.OrderBy> orderBy,
       int skip,
       int limit,
-      boolean tiesById) {
+      boolean tiesById,
+      boolean waitForRefresh) {
     return SimpleStatement.newInstance(
         "SELECT %s FROM %s WHERE expr(%s, ?) LIMIT %d"
             .formatted(
@@ -121,7 +123,7 @@ public final class JsonIndexStatements {
                 table(schema),
                 JsonIndexCollectionSchema.indexName(schema.identifier().table()).asCql(false),
                 limit),
-        sortedExpression(filter, orderBy, skip, tiesById));
+        sortedExpression(filter, orderBy, skip, tiesById, waitForRefresh));
   }
 
   /** The JSON of an index expression with a sort. */
@@ -129,7 +131,8 @@ public final class JsonIndexStatements {
       ObjectNode filter,
       List<FindCollectionOperation.OrderBy> orderBy,
       int skip,
-      boolean tiesById) {
+      boolean tiesById,
+      boolean waitForRefresh) {
     ObjectNode expression = JsonNodeFactory.instance.objectNode();
     if (filter != null) {
       expression.set("filter", filter);
@@ -143,6 +146,9 @@ public final class JsonIndexStatements {
     }
     if (skip > 0) {
       expression.put("skip", skip);
+    }
+    if (waitForRefresh) {
+      expression.put("refresh", "wait_for");
     }
     return checkSize(expression.toString());
   }
