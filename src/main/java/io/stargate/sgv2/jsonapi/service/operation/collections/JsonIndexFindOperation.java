@@ -253,7 +253,7 @@ public record JsonIndexFindOperation(
               sortTiesById,
               waitForRefresh);
       // one page with every row of the statement; a sort has no next page in the Data API
-      return JsonIndexRetries.retrying(
+      return JsonIndexRetries.retryingSorted(
               () ->
                   findDocument(
                       requestContext,
@@ -269,15 +269,44 @@ public record JsonIndexFindOperation(
                       commandContext.requestContext().tenant(),
                       commandContext.commandName(),
                       commandContext.jsonProcessingMetricsReporter()))
-          .map(found -> new FindResponse(found.docs(), null));
+          .map(found -> new FindResponse(found.docs(), null))
+          // a path index that is building, or dropped since the schema was read: sort in memory
+          .onFailure(
+              failure ->
+                  JsonIndexRetries.isBuilding(failure) || JsonIndexRetries.isNotSortPath(failure))
+          .recoverWithUni(
+              () ->
+                  findInMemory(
+                      requestContext,
+                      queryExecutor,
+                      pageState,
+                      columns,
+                      ids,
+                      translation.filter()));
     }
+
+    return findInMemory(
+        requestContext, queryExecutor, pageState, columns, ids, translation.filter());
+  }
+
+  /** The read that does not sort in the index: unsorted, or sorted in memory. */
+  private Uni<FindResponse> findInMemory(
+      RequestContext requestContext,
+      QueryExecutor queryExecutor,
+      String pageState,
+      String columns,
+      List<DocumentId> ids,
+      ObjectNode filter) {
+
+    boolean sorted = orderBy != null;
+    boolean readDocument = readType != CollectionReadType.KEY;
 
     var statement =
         JsonIndexStatements.select(
             commandContext.schemaObject(),
             columns,
             ids,
-            translation.filter(),
+            filter,
             sorted ? maxSortReadLimit : limit,
             waitForRefresh);
 

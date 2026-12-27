@@ -14,6 +14,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.stargate.sgv2.jsonapi.config.constants.TableCommentConstants;
 import io.stargate.sgv2.jsonapi.service.schema.collections.spec.SuperShreddingMetadata;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -137,6 +138,11 @@ public final class JsonIndexCollectionSchema {
   /** Option of the index with its sort paths, separated by commas. */
   public static final String SORT_PATHS_OPTION = "sort_paths";
 
+  /** Options of a path index: a second index on the documents that makes one path a sort path. */
+  public static final String PATH_OPTION = "path";
+
+  public static final String SORTABLE_OPTION = "sortable";
+
   /** The most sort paths an index accepts. */
   public static final int MAX_SORT_PATHS = 64;
 
@@ -165,19 +171,31 @@ public final class JsonIndexCollectionSchema {
   }
 
   /**
-   * The sort paths of the index of the collection, read from the schema; null when the table has no
-   * index yet.
+   * The sort paths of the collection, read from the schema: those of its index, then the path of
+   * each path index; null when the table has no index yet.
    */
   public static List<String> sortPaths(TableMetadata table) {
     var index = table.getIndexes().get(indexName(table.getName()));
     if (index == null) {
       return null;
     }
+    List<String> sortPaths = new ArrayList<>();
     String paths = index.getOptions().get(SORT_PATHS_OPTION);
-    if (paths == null || paths.isBlank()) {
-      return List.of();
+    if (paths != null && !paths.isBlank()) {
+      Arrays.stream(paths.split(",")).map(String::trim).forEach(sortPaths::add);
     }
-    return Arrays.stream(paths.split(",")).map(String::trim).toList();
+    // a path index adds one sort path to the table, after the creation of the collection
+    for (var pathIndex : table.getIndexes().values()) {
+      String path = pathIndex.getOptions().get(PATH_OPTION);
+      if (pathIndex != index
+          && path != null
+          && !path.isBlank()
+          && "true".equalsIgnoreCase(pathIndex.getOptions().get(SORTABLE_OPTION))
+          && !sortPaths.contains(path.trim())) {
+        sortPaths.add(path.trim());
+      }
+    }
+    return List.copyOf(sortPaths);
   }
 
   /** The statements that create a collection, in the order to run them. */

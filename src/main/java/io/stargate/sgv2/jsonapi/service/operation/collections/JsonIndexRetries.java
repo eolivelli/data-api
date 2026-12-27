@@ -29,6 +29,8 @@ final class JsonIndexRetries {
   private static final Pattern REASONS_IN_TEXT =
       Pattern.compile("node failures reasons was: ([A-Z_, ]+)\\.");
 
+  static final String NOT_A_SORT_PATH = "Not a sort path of the table";
+
   static final Duration FIRST_BACK_OFF = Duration.ofMillis(100);
   static final Duration MAX_BACK_OFF = Duration.ofSeconds(1);
   static final Duration EXPIRE_IN = Duration.ofSeconds(10);
@@ -46,6 +48,38 @@ final class JsonIndexRetries {
   }
 
   /**
+   * As {@link #retrying(Supplier)} for a sort in the index, which a path index that is building
+   * refuses: that lasts as long as the build of an index, the caller sorts in memory instead.
+   */
+  static <T> Uni<T> retryingSorted(Supplier<Uni<T>> read) {
+    return Uni.createFrom()
+        .<T>deferred(read::get)
+        .onFailure(failure -> isRetryable(failure) && !isBuilding(failure))
+        .retry()
+        .withBackOff(FIRST_BACK_OFF, MAX_BACK_OFF)
+        .expireIn(EXPIRE_IN.toMillis());
+  }
+
+  /** Whether every replica that failed did so because its index is building. */
+  static boolean isBuilding(Throwable failure) {
+    return allReasonsIn(
+        failure, Set.of(INDEX_BUILD_IN_PROGRESS), Set.of("INDEX_BUILD_IN_PROGRESS"));
+  }
+
+  /**
+   * Whether the index refused a sort on a path that is not a sort path of the table: the path index
+   * was dropped, and the schema this API has is older.
+   */
+  static boolean isNotSortPath(Throwable failure) {
+    while (failure instanceof CompletionException && failure.getCause() != null) {
+      failure = failure.getCause();
+    }
+    String text =
+        failure instanceof APIException apiFailure ? apiFailure.body : failure.getMessage();
+    return text != null && text.contains(NOT_A_SORT_PATH);
+  }
+
+  /**
    * Whether every replica that failed did so for a reason that passes.
    *
    * <p>The read path has turned the failure of the driver into an error of the API before it gets
@@ -53,21 +87,23 @@ final class JsonIndexRetries {
    * {@code DefaultDriverExceptionHandler} names them for a JSON index collection.
    */
   static boolean isRetryable(Throwable failure) {
+    return allReasonsIn(failure, RETRYABLE, RETRYABLE_NAMES);
+  }
+
+  private static boolean allReasonsIn(Throwable failure, Set<Integer> codes, Set<String> names) {
     while (failure instanceof CompletionException && failure.getCause() != null) {
       failure = failure.getCause();
     }
     if (failure instanceof ReadFailureException readFailure) {
       var reasons = readFailure.getReasonMap().values();
-      return !reasons.isEmpty() && RETRYABLE.containsAll(reasons);
+      return !reasons.isEmpty() && codes.containsAll(reasons);
     }
     if (failure instanceof APIException apiFailure
         && (apiFailure.code.equals(DatabaseException.Code.FAILED_READ_REQUEST.name())
             || apiFailure.code.equals(DatabaseException.Code.COUNT_READ_FAILED.name()))) {
       var matcher = REASONS_IN_TEXT.matcher(apiFailure.body);
       return matcher.find()
-          && Arrays.stream(matcher.group(1).split(","))
-              .map(String::trim)
-              .allMatch(RETRYABLE_NAMES::contains);
+          && Arrays.stream(matcher.group(1).split(",")).map(String::trim).allMatch(names::contains);
     }
     return false;
   }

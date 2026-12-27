@@ -71,4 +71,44 @@ public class JsonIndexRetriesTest {
         .isInstanceOf(ReadFailureException.class);
     assertThat(calls.get()).isEqualTo(1);
   }
+
+  @Test
+  public void sortDoesNotWaitForAPathThatIsBuilding() {
+    assertThat(JsonIndexRetries.isBuilding(readFailure(503))).isTrue();
+    assertThat(JsonIndexRetries.isBuilding(readFailure(505))).isFalse();
+    assertThat(JsonIndexRetries.isBuilding(readFailure(503, 505))).isFalse();
+
+    var calls = new AtomicInteger();
+    assertThatThrownBy(
+            () ->
+                JsonIndexRetries.retryingSorted(
+                        () -> {
+                          calls.incrementAndGet();
+                          return Uni.createFrom().<String>failure(readFailure(503));
+                        })
+                    .await()
+                    .indefinitely())
+        .isInstanceOf(ReadFailureException.class);
+    assertThat(calls.get()).isEqualTo(1);
+
+    calls.set(0);
+    assertThat(
+            JsonIndexRetries.retryingSorted(
+                    () ->
+                        calls.incrementAndGet() < 2
+                            ? Uni.createFrom().<String>failure(readFailure(505))
+                            : Uni.createFrom().item("ok"))
+                .await()
+                .indefinitely())
+        .isEqualTo("ok");
+  }
+
+  @Test
+  public void droppedSortPathIsRecognised() {
+    assertThat(
+            JsonIndexRetries.isNotSortPath(
+                new IllegalArgumentException("Not a sort path of the table, at path 'sort.age'")))
+        .isTrue();
+    assertThat(JsonIndexRetries.isNotSortPath(new IllegalArgumentException("other"))).isFalse();
+  }
 }
