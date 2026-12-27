@@ -153,6 +153,40 @@ public final class JsonIndexStatements {
     return checkSize(expression.toString());
   }
 
+  /**
+   * The count of the index: one row with one bigint. It comes from the index alone, no row is read,
+   * so it can count more than a read finds where the index is less exact than the filter. The index
+   * accepts no restriction on the key beside it.
+   *
+   * @param filter filter of the index expression, null for every document
+   * @param maxCount the count at which the index stops, a negative number for none
+   * @param waitForRefresh whether the index waits until it has the writes acknowledged before
+   */
+  public static SimpleStatement count(
+      CollectionSchemaObject schema, ObjectNode filter, int maxCount, boolean waitForRefresh) {
+    return SimpleStatement.newInstance(
+        "SELECT json_index_count(doc_json) FROM %s WHERE expr(%s, ?)"
+            .formatted(
+                table(schema),
+                JsonIndexCollectionSchema.indexName(schema.identifier().table()).asCql(false)),
+        countExpression(filter, maxCount, waitForRefresh));
+  }
+
+  /** The JSON of an index expression of a count. */
+  static String countExpression(ObjectNode filter, int maxCount, boolean waitForRefresh) {
+    ObjectNode expression = JsonNodeFactory.instance.objectNode();
+    if (filter != null) {
+      expression.set("filter", filter);
+    }
+    if (maxCount >= 0) {
+      expression.put("max_count", maxCount);
+    }
+    if (waitForRefresh) {
+      expression.put("refresh", "wait_for");
+    }
+    return checkSize(expression.toString());
+  }
+
   /** The JSON of an index expression with this filter. */
   static String expression(ObjectNode filter, boolean waitForRefresh) {
     ObjectNode expression = JsonNodeFactory.instance.objectNode();

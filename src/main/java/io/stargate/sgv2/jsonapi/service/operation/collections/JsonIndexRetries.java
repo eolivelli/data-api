@@ -1,5 +1,6 @@
 package io.stargate.sgv2.jsonapi.service.operation.collections;
 
+import com.datastax.oss.driver.api.core.servererrors.OverloadedException;
 import com.datastax.oss.driver.api.core.servererrors.ReadFailureException;
 import io.smallrye.mutiny.Uni;
 import io.stargate.sgv2.jsonapi.exception.APIException;
@@ -87,7 +88,15 @@ final class JsonIndexRetries {
    * {@code DefaultDriverExceptionHandler} names them for a JSON index collection.
    */
   static boolean isRetryable(Throwable failure) {
-    return allReasonsIn(failure, RETRYABLE, RETRYABLE_NAMES);
+    return isOverloaded(failure) || allReasonsIn(failure, RETRYABLE, RETRYABLE_NAMES);
+  }
+
+  /** Whether the node refused the statement because it has too many running, counts for example. */
+  private static boolean isOverloaded(Throwable failure) {
+    while (failure instanceof CompletionException && failure.getCause() != null) {
+      failure = failure.getCause();
+    }
+    return failure instanceof OverloadedException;
   }
 
   private static boolean allReasonsIn(Throwable failure, Set<Integer> codes, Set<String> names) {

@@ -33,4 +33,13 @@ class JsonIndexStatementsTest {
             JsonIndexStatements.sortedExpression(null, List.of(by("age", true)), 0, false, false))
         .isEqualTo("{\"sort\":{\"age\":1}}");
   }
+
+  @Test
+  void countExpressionCarriesTheLimitOfTheCount() {
+    ObjectNode filter = JsonNodeFactory.instance.objectNode();
+    filter.putObject("a").put("$eq", 1);
+    assertThat(JsonIndexStatements.countExpression(filter, 1001, true))
+        .isEqualTo("{\"filter\":{\"a\":{\"$eq\":1}},\"max_count\":1001,\"refresh\":\"wait_for\"}");
+    assertThat(JsonIndexStatements.countExpression(null, -1, false)).isEqualTo("{}");
+  }
 }

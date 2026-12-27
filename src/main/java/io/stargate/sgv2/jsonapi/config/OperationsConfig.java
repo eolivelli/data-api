@@ -182,6 +182,16 @@ public interface OperationsConfig {
   boolean jsonIndexWaitForRefreshOnRead();
 
   /**
+   * Whether countDocuments on a JSON index collection uses the count of the index instead of
+   * reading the keys of the documents. The count of the index reads no row and asks one replica: it
+   * is cheaper, and it can count more documents than a find returns where the index is less exact
+   * than the filter (equality on a string of more than about 1,100 characters). Default is <code>
+   * false</code>.
+   */
+  @WithDefault("false")
+  boolean jsonIndexCountInIndex();
+
+  /**
    * Whether a sort on a JSON index collection runs in the index when every path of the sort is a
    * sort path of the collection (or <code>_id</code>). Otherwise, and when <code>false</code>, the
    * sort runs in memory. Default is <code>false</code>.

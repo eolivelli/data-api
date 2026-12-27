@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 
 import com.datastax.oss.driver.api.core.ConsistencyLevel;
 import com.datastax.oss.driver.api.core.metadata.Node;
+import com.datastax.oss.driver.api.core.servererrors.OverloadedException;
 import com.datastax.oss.driver.api.core.servererrors.ReadFailureException;
 import io.smallrye.mutiny.Uni;
 import java.net.InetAddress;
@@ -110,5 +111,11 @@ public class JsonIndexRetriesTest {
                 new IllegalArgumentException("Not a sort path of the table, at path 'sort.age'")))
         .isTrue();
     assertThat(JsonIndexRetries.isNotSortPath(new IllegalArgumentException("other"))).isFalse();
+  }
+
+  @Test
+  public void overloadedNodeIsRetried() {
+    assertThat(JsonIndexRetries.isRetryable(new OverloadedException(null, "too many counts")))
+        .isTrue();
   }
 }
