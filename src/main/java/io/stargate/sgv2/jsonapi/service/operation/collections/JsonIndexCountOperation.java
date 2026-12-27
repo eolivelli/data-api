@@ -15,9 +15,9 @@ import java.util.function.Supplier;
  * there are more. {@code count(*)} is not used: on the index it fails beyond a bound instead of
  * answering.
  *
- * <p>The count of the index reads no row: it can count more than the keys where the index is less
- * exact than the filter (equality on a very long string). It takes no restriction on the key, a
- * filter on {@code _id} counts by key.
+ * <p>The count of the index is an estimate, with a warning, when the index cannot tell for too many
+ * documents whether they match. It takes no restriction on the key, a filter on {@code _id} counts
+ * by key.
  *
  * @param limit the largest count to report; -1 counts every document
  * @param waitForRefresh whether the index waits until it has the writes acknowledged before

@@ -154,9 +154,8 @@ public final class JsonIndexStatements {
   }
 
   /**
-   * The count of the index: one row with one bigint. It comes from the index alone, no row is read,
-   * so it can count more than a read finds where the index is less exact than the filter. The index
-   * accepts no restriction on the key beside it.
+   * The count of the index: one row with one bigint. The index accepts no restriction on the key
+   * beside it.
    *
    * @param filter filter of the index expression, null for every document
    * @param maxCount the count at which the index stops, a negative number for none
