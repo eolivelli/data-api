@@ -38,4 +38,15 @@ class JsonIndexWarningsTest {
     warnings.collect(List.of("Aggregation query used without partition key"));
     assertThat(warnings.warnings()).isEmpty();
   }
+
+  @Test
+  void countThatCanBeOffHasItsOwnCode() {
+    var warnings = new JsonIndexWarnings();
+    warnings.collect(
+        List.of(
+            "The answer of the JSON index c_doc_json can be off because of 500 documents: the index cannot tell whether they match, and they are too many to be read"));
+    assertThat(warnings.warnings())
+        .extracting(warning -> warning.code)
+        .containsExactly(WarningException.Code.JSON_INDEX_COUNT_MAY_BE_OFF.name());
+  }
 }

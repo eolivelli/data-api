@@ -1111,6 +1111,14 @@ request-errors:
       The documents returned are correct, but documents that match the command can be missing from the answer. A command that changes documents by filter or sort can have skipped them.
 
   - scope: WARNING
+    code: JSON_INDEX_COUNT_MAY_BE_OFF
+    title: The count of the JSON index can be off
+    body: |-
+      ${warning}.
+
+      The count is an estimate: it can be higher or lower than the number of documents that match the filter.
+
+  - scope: WARNING
     code: QUERY_RETRIED_DUE_TO_INDEXING
     title: Query was retried due lack of primary or index usage
     body: |-

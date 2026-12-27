@@ -8,8 +8,8 @@ import java.util.Map;
 
 /**
  * The warnings of the JSON index met by the statements of one command: the index tells with a CQL
- * client warning that an answer can miss rows. One of each kind is kept for the command, whatever
- * the number of statements and pages.
+ * client warning that an answer can miss rows, or that a count can be off. One of each kind is kept
+ * for the command, whatever the number of statements and pages.
  */
 public final class JsonIndexWarnings {
 
@@ -31,14 +31,18 @@ public final class JsonIndexWarnings {
     }
   }
 
+  /** What tells a count that can be off from an answer that can miss rows. */
+  static final String COUNT_MAY_BE_OFF = " can be off because of ";
+
+  private static WarningException.Code code(String text) {
+    return text.contains(COUNT_MAY_BE_OFF)
+        ? WarningException.Code.JSON_INDEX_COUNT_MAY_BE_OFF
+        : WarningException.Code.JSON_INDEX_ANSWER_MAY_MISS_ROWS;
+  }
+
   public List<WarningException> warnings() {
     synchronized (texts) {
-      return texts.values().stream()
-          .map(
-              text ->
-                  WarningException.Code.JSON_INDEX_ANSWER_MAY_MISS_ROWS.get(
-                      Map.of("warning", text)))
-          .toList();
+      return texts.values().stream().map(text -> code(text).get(Map.of("warning", text))).toList();
     }
   }
 }
