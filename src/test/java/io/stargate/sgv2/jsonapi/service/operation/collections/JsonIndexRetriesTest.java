@@ -76,6 +76,8 @@ public class JsonIndexRetriesTest {
   @Test
   public void sortDoesNotWaitForAPathThatIsBuilding() {
     assertThat(JsonIndexRetries.isBuilding(readFailure(503))).isTrue();
+    assertThat(JsonIndexRetries.isBuilding(readFailure(6))).isTrue();
+    assertThat(JsonIndexRetries.isBuilding(readFailure(503, 6))).isTrue();
     assertThat(JsonIndexRetries.isBuilding(readFailure(505))).isFalse();
     assertThat(JsonIndexRetries.isBuilding(readFailure(503, 505))).isFalse();
 

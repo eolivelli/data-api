@@ -24,6 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * The schema of a collection of the {@link CollectionBackend#JSON_INDEX} backend: the key, the
@@ -151,18 +152,35 @@ public final class JsonIndexCollectionSchema {
   /** The most sort paths an index accepts. */
   public static final int MAX_SORT_PATHS = 64;
 
+  /** Options of the index with the paths it indexes, or leaves out: the indexing of the API. */
+  public static final String INDEXED_PATHS_OPTION = "indexed_paths";
+
+  public static final String EXCLUDED_PATHS_OPTION = "excluded_paths";
+
   /**
    * {@code id_format} makes the index order {@code _id} by value, for ranges and sorts on it.
    *
    * @param sortPaths the paths a sort can run on in the index, in the escaped form of the Data API
+   * @param indexedPaths the {@code allow} list of the collection, null or empty for none
+   * @param excludedPaths the {@code deny} list of the collection, null or empty for none
    */
   public static SimpleStatement createIndex(
-      CqlIdentifier keyspace, CqlIdentifier table, List<String> sortPaths) {
+      CqlIdentifier keyspace,
+      CqlIdentifier table,
+      List<String> sortPaths,
+      List<String> indexedPaths,
+      List<String> excludedPaths) {
     String options = "'id_format': 'data_api'";
     if (!sortPaths.isEmpty()) {
       options +=
           ", '%s': '%s'"
               .formatted(SORT_PATHS_OPTION, String.join(", ", sortPaths).replace("'", "''"));
+    }
+    // an empty list indexes everything, as no list: the index refuses an empty option
+    if (indexedPaths != null && !indexedPaths.isEmpty()) {
+      options += ", '%s': '%s'".formatted(INDEXED_PATHS_OPTION, pathList(indexedPaths));
+    } else if (excludedPaths != null && !excludedPaths.isEmpty()) {
+      options += ", '%s': '%s'".formatted(EXCLUDED_PATHS_OPTION, pathList(excludedPaths));
     }
     return SimpleStatement.newInstance(
         "CREATE CUSTOM INDEX IF NOT EXISTS %s ON %s.%s (%s) USING '%s' WITH OPTIONS = {%s}"
@@ -260,9 +278,49 @@ public final class JsonIndexCollectionSchema {
         "DROP INDEX IF EXISTS %s.%s".formatted(keyspace.asCql(false), index.asCql(false)));
   }
 
-  /** The statements that create a collection, in the order to run them. */
-  public static List<SimpleStatement> createStatements(
-      CqlIdentifier keyspace, CqlIdentifier table, String comment, List<String> sortPaths) {
-    return List.of(createTable(keyspace, table, comment), createIndex(keyspace, table, sortPaths));
+  /** One path of a list of paths of the index: see {@link #pathList(List)}. */
+  private static String indexPath(String path) {
+    // the segments of the path: a dot after an & is part of a name
+    List<String> segments = new ArrayList<>();
+    var segment = new StringBuilder();
+    for (int i = 0; i < path.length(); i++) {
+      char c = path.charAt(i);
+      if (c == '&' && i + 1 < path.length()) {
+        segment.append(c).append(path.charAt(++i));
+      } else if (c == '.') {
+        segments.add(segment.toString());
+        segment.setLength(0);
+      } else {
+        segment.append(c);
+      }
+    }
+    segments.add(segment.toString());
+    return segments.stream()
+        .map(
+            name -> {
+              String escaped = name.replace(",", "&,").replace("*", "&*");
+              if (escaped.startsWith(" ")) {
+                escaped = "&" + escaped;
+              }
+              if (escaped.endsWith(" ") && !escaped.endsWith("& ")) {
+                escaped = escaped.substring(0, escaped.length() - 1) + "& ";
+              }
+              return escaped.replace("'", "''");
+            })
+        .collect(Collectors.joining("."));
+  }
+
+  /**
+   * A list of paths of the indexing of a collection as an option of the index: separated by commas,
+   * {@code *} alone for every path. The paths are escaped as the Data API has them; the index wants
+   * {@code &} also before a comma, a {@code *} and a space at the edge of a name.
+   */
+  static String pathList(List<String> paths) {
+    if (paths.size() == 1 && "*".equals(paths.get(0))) {
+      return "*";
+    }
+    return paths.stream()
+        .map(JsonIndexCollectionSchema::indexPath)
+        .collect(Collectors.joining(", "));
   }
 }

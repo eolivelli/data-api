@@ -21,6 +21,7 @@ import java.util.regex.Pattern;
  */
 final class JsonIndexRetries {
 
+  static final int INDEX_NOT_AVAILABLE = 6;
   static final int INDEX_BUILD_IN_PROGRESS = 503;
   static final int INDEX_OVERLOADED = 505;
 
@@ -49,8 +50,9 @@ final class JsonIndexRetries {
   }
 
   /**
-   * As {@link #retrying(Supplier)} for a sort in the index, which a path index that is building
-   * refuses: that lasts as long as the build of an index, the caller sorts in memory instead.
+   * As {@link #retrying(Supplier)} for a sort in the index, which a path index that is building or
+   * not available refuses: that lasts as long as the build of an index, the caller sorts in memory
+   * instead.
    */
   static <T> Uni<T> retryingSorted(Supplier<Uni<T>> read) {
     return Uni.createFrom()
@@ -61,10 +63,15 @@ final class JsonIndexRetries {
         .expireIn(EXPIRE_IN.toMillis());
   }
 
-  /** Whether every replica that failed did so because its index is building. */
+  /**
+   * Whether every replica that failed did so because its index cannot answer: it is building, or it
+   * is not available (the node is stopping, the index failed).
+   */
   static boolean isBuilding(Throwable failure) {
     return allReasonsIn(
-        failure, Set.of(INDEX_BUILD_IN_PROGRESS), Set.of("INDEX_BUILD_IN_PROGRESS"));
+        failure,
+        Set.of(INDEX_BUILD_IN_PROGRESS, INDEX_NOT_AVAILABLE),
+        Set.of("INDEX_BUILD_IN_PROGRESS", "INDEX_NOT_AVAILABLE"));
   }
 
   /**

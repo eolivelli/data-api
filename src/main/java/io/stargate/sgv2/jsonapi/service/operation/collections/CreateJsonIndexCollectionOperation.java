@@ -31,6 +31,9 @@ import java.util.function.Supplier;
  * EXISTS}, so that running it again completes a creation that stopped half way. It returns when the
  * index serves.
  *
+ * <p>The {@code indexing} of the collection goes to the index as its indexed or excluded paths; it
+ * is fixed at creation.
+ *
  * <p>Not done yet: the limits on collections and indexes of the database, the comparison of the
  * options with those of an existing collection.
  *
@@ -60,6 +63,7 @@ public record CreateJsonIndexCollectionOperation(
     var table = definition.collectionName();
     var comment = JsonIndexCollectionSchema.commentWithBackend(definition.generateTableComment());
     var delay = Duration.ofMillis(definition.ddlDelayMillis());
+    var indexing = definition.indexingDesc();
     List<PathIndexChange> pathIndexChanges = new ArrayList<>();
 
     return queryExecutor
@@ -108,7 +112,12 @@ public record CreateJsonIndexCollectionOperation(
             ignored ->
                 queryExecutor.executeCreateSchemaChange(
                     requestContext,
-                    JsonIndexCollectionSchema.createIndex(keyspace, table, sortPaths)))
+                    JsonIndexCollectionSchema.createIndex(
+                        keyspace,
+                        table,
+                        sortPaths,
+                        indexing == null ? null : indexing.allow(),
+                        indexing == null ? null : indexing.deny())))
         .flatMap(ignored -> awaitQueryable(requestContext, queryExecutor, keyspace, table))
         .flatMap(
             ignored -> {

@@ -19,6 +19,7 @@ import io.stargate.sgv2.jsonapi.exception.SchemaException;
 import io.stargate.sgv2.jsonapi.service.operation.Operation;
 import io.stargate.sgv2.jsonapi.service.operation.collections.CreateCollectionOperation;
 import io.stargate.sgv2.jsonapi.service.operation.collections.CreateJsonIndexCollectionOperation;
+import io.stargate.sgv2.jsonapi.service.projection.IndexingProjector;
 import io.stargate.sgv2.jsonapi.service.reranking.configuration.RerankingProvidersConfig;
 import io.stargate.sgv2.jsonapi.service.schema.EmbeddingSourceModel;
 import io.stargate.sgv2.jsonapi.service.schema.KeyspaceSchemaObject;
@@ -31,6 +32,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 
@@ -185,6 +187,26 @@ public class CreateCollectionCommandResolver implements CommandResolver<CreateCo
         sortDesc != null && sortDesc.paths() != null
             ? sortDesc.paths()
             : operationsConfig.jsonIndexDefaultSortPaths().orElse(List.of());
+    if (indexingDesc != null) {
+      // the index refuses a sort path that it does not index
+      var indexing =
+          IndexingProjector.createForIndexing(
+              indexingDesc.allow() == null ? null : new HashSet<>(indexingDesc.allow()),
+              indexingDesc.deny() == null ? null : new HashSet<>(indexingDesc.deny()));
+      if (sortDesc != null && sortDesc.paths() != null) {
+        for (String path : sortPaths) {
+          if (!indexing.isPathIncluded(path)) {
+            throw SchemaException.Code.INVALID_CREATE_COLLECTION_OPTIONS.get(
+                "message",
+                "'sort.paths': '%s' is not indexed, by the 'indexing' of the collection"
+                    .formatted(path));
+          }
+        }
+      } else {
+        // the default sort paths are for the collections that index them
+        sortPaths = sortPaths.stream().filter(indexing::isPathIncluded).toList();
+      }
+    }
     checkSortPaths(sortPaths);
 
     var disabledLexical =

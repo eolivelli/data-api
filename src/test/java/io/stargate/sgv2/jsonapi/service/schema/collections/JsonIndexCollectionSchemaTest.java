@@ -17,7 +17,9 @@ class JsonIndexCollectionSchemaTest {
    */
   @Test
   void namesAreQuoted() {
-    assertThat(JsonIndexCollectionSchema.createIndex(KEYSPACE, TABLE, List.of()).getQuery())
+    assertThat(
+            JsonIndexCollectionSchema.createIndex(KEYSPACE, TABLE, List.of(), null, null)
+                .getQuery())
         .isEqualTo(
             "CREATE CUSTOM INDEX IF NOT EXISTS \"Docs_doc_json\" ON \"ks\".\"Docs\" (\"doc_json\") USING 'JsonIndex' WITH OPTIONS = {'id_format': 'data_api'}");
     assertThat(JsonIndexStatements.probe(KEYSPACE, TABLE).getQuery())
@@ -27,9 +29,36 @@ class JsonIndexCollectionSchemaTest {
   @Test
   void sortPathsAreAnOptionOfTheIndex() {
     assertThat(
-            JsonIndexCollectionSchema.createIndex(KEYSPACE, TABLE, List.of("age", "it's.name"))
+            JsonIndexCollectionSchema.createIndex(
+                    KEYSPACE, TABLE, List.of("age", "it's.name"), null, null)
                 .getQuery())
         .endsWith("WITH OPTIONS = {'id_format': 'data_api', 'sort_paths': 'age, it''s.name'}");
+  }
+
+  @Test
+  void indexingIsAnOptionOfTheIndex() {
+    assertThat(
+            JsonIndexCollectionSchema.createIndex(
+                    KEYSPACE, TABLE, List.of(), List.of("name", "address.city"), null)
+                .getQuery())
+        .endsWith("{'id_format': 'data_api', 'indexed_paths': 'name, address.city'}");
+    assertThat(
+            JsonIndexCollectionSchema.createIndex(
+                    KEYSPACE, TABLE, List.of("age"), null, List.of("a,b", " it's*", "c "))
+                .getQuery())
+        .endsWith(
+            "{'id_format': 'data_api', 'sort_paths': 'age', 'excluded_paths': 'a&,b, & it''s&*, c& '}");
+    assertThat(
+            JsonIndexCollectionSchema.createIndex(KEYSPACE, TABLE, List.of(), null, List.of("*"))
+                .getQuery())
+        .endsWith("{'id_format': 'data_api', 'excluded_paths': '*'}");
+    assertThat(JsonIndexCollectionSchema.pathList(List.of("a b. c", "x&.y .z", " ")))
+        .isEqualTo("a b.& c, x&.y& .z, & ");
+    // an empty list indexes everything, as none
+    assertThat(
+            JsonIndexCollectionSchema.createIndex(KEYSPACE, TABLE, List.of(), List.of(), List.of())
+                .getQuery())
+        .endsWith("{'id_format': 'data_api'}");
   }
 
   @Test
