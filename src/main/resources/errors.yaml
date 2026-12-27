@@ -1103,6 +1103,14 @@ request-errors:
       Please check the documentation for the new command and update your code.
 
   - scope: WARNING
+    code: JSON_INDEX_ANSWER_MAY_MISS_ROWS
+    title: The answer of the JSON index can miss rows
+    body: |-
+      ${warning}.
+
+      The documents returned are correct, but documents that match the command can be missing from the answer. A command that changes documents by filter or sort can have skipped them.
+
+  - scope: WARNING
     code: QUERY_RETRIED_DUE_TO_INDEXING
     title: Query was retried due lack of primary or index usage
     body: |-

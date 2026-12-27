@@ -16,6 +16,7 @@ import io.stargate.sgv2.jsonapi.config.feature.ApiFeatures;
 import io.stargate.sgv2.jsonapi.config.feature.FeaturesConfig;
 import io.stargate.sgv2.jsonapi.logging.LoggingMDCContext;
 import io.stargate.sgv2.jsonapi.service.billing.Billing;
+import io.stargate.sgv2.jsonapi.service.cqldriver.executor.JsonIndexWarnings;
 import io.stargate.sgv2.jsonapi.service.schema.SchemaRegistry;
 import io.vertx.ext.web.RoutingContext;
 import jakarta.enterprise.context.RequestScoped;
@@ -58,6 +59,8 @@ public class RequestContext implements LoggingMDCContext {
   private volatile Billing billing;
 
   private final CommandConfig commandConfig = ConfigPreLoader.getPreLoadOrEmpty();
+
+  private final JsonIndexWarnings jsonIndexWarnings = new JsonIndexWarnings();
 
   /** For testing purposes only. */
   @VisibleForTesting
@@ -209,6 +212,11 @@ public class RequestContext implements LoggingMDCContext {
       }
     }
     return schemaRegistry;
+  }
+
+  /** The warnings of the JSON index for the statements of this request. */
+  public JsonIndexWarnings jsonIndexWarnings() {
+    return jsonIndexWarnings;
   }
 
   /**

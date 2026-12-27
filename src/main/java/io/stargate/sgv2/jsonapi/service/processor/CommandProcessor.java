@@ -98,7 +98,7 @@ public class CommandProcessor {
         .transform(Supplier::get)
 
         // Step 7: Perform any final post-processing on the CommandResult (e.g., add warnings)
-        .map(commandResult -> postProcessCommandResult(command, commandResult));
+        .map(commandResult -> postProcessCommandResult(commandContext, command, commandResult));
   }
 
   /**
@@ -193,12 +193,20 @@ public class CommandProcessor {
    * Performs post-processing on the {@link CommandResult}, such as adding warnings for deprecated
    * commands.
    *
+   * @param commandContext context of the command, it has the warnings of its statements
    * @param originalCommand The initial command that was processed.
    * @param commandResult The result of the command execution.
    * @return The potentially modified {@link CommandResult}.
    */
   private CommandResult postProcessCommandResult(
-      Command originalCommand, CommandResult commandResult) {
+      CommandContext<?> commandContext, Command originalCommand, CommandResult commandResult) {
+
+    // the JSON index said that an answer of this command can miss rows
+    commandContext
+        .requestContext()
+        .jsonIndexWarnings()
+        .warnings()
+        .forEach(warning -> commandResult.addWarning(CommandErrorFactory.create(warning)));
 
     if (originalCommand instanceof DeprecatedCommand deprecatedCommand) {
       // we already have the result, not a result builder, so need to create the warning error here

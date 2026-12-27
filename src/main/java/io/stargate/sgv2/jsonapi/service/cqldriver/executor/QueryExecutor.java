@@ -103,6 +103,10 @@ public class QueryExecutor {
                         requestTracing,
                         asyncResultSet,
                         "Statement trace for non task based operation");
+                    var executionInfo = asyncResultSet.getExecutionInfo();
+                    if (executionInfo != null) {
+                      requestContext.jsonIndexWarnings().collect(executionInfo.getWarnings());
+                    }
                     yield Uni.createFrom().item(asyncResultSet);
                   }
                 });
