@@ -200,6 +200,7 @@ public class CreateCollectionCommandResolver implements CommandResolver<CreateCo
 
     return new CreateJsonIndexCollectionOperation(
         sortPaths,
+        sortDesc != null && sortDesc.paths() != null,
         new CreateCollectionOperation(
             context,
             dbLimitsConfig,

@@ -40,4 +40,19 @@ class JsonIndexCollectionSchemaTest {
         .isEqualTo(
             "{\"collection\":{\"name\":\"Docs\",\"schema_version\":2,\"options\":{\"defaultId\":{\"type\":\"\"},\"backend\":{\"type\":\"jsonIndex\"}}}}");
   }
+
+  @Test
+  void pathIndexAddsASortPath() {
+    var name = JsonIndexCollectionSchema.pathIndexName(TABLE, "it's.name");
+    assertThat(name.asInternal()).matches("Docs_sort_[0-9a-f]{16}");
+    assertThat(JsonIndexCollectionSchema.pathIndexName(TABLE, "it's.name")).isEqualTo(name);
+    assertThat(JsonIndexCollectionSchema.pathIndexName(TABLE, "its.name")).isNotEqualTo(name);
+
+    assertThat(JsonIndexCollectionSchema.createPathIndex(KEYSPACE, TABLE, "it's.name").getQuery())
+        .isEqualTo(
+            "CREATE CUSTOM INDEX IF NOT EXISTS %s ON \"ks\".\"Docs\" (\"doc_json\") USING 'JsonIndex' WITH OPTIONS = {'path': 'it''s.name', 'sortable': 'true'}"
+                .formatted(name.asCql(false)));
+    assertThat(JsonIndexCollectionSchema.dropIndex(KEYSPACE, name).getQuery())
+        .isEqualTo("DROP INDEX IF EXISTS \"ks\".%s".formatted(name.asCql(false)));
+  }
 }

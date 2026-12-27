@@ -14,8 +14,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.stargate.sgv2.jsonapi.config.constants.TableCommentConstants;
 import io.stargate.sgv2.jsonapi.service.schema.collections.spec.SuperShreddingMetadata;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -175,27 +180,84 @@ public final class JsonIndexCollectionSchema {
    * each path index; null when the table has no index yet.
    */
   public static List<String> sortPaths(TableMetadata table) {
+    List<String> documentPaths = documentSortPaths(table);
+    if (documentPaths == null) {
+      return null;
+    }
+    List<String> sortPaths = new ArrayList<>(documentPaths);
+    pathIndexes(table).keySet().stream()
+        .filter(path -> !sortPaths.contains(path))
+        .forEach(sortPaths::add);
+    return List.copyOf(sortPaths);
+  }
+
+  /** The sort paths of the index of the collection; null when the table has no index yet. */
+  public static List<String> documentSortPaths(TableMetadata table) {
     var index = table.getIndexes().get(indexName(table.getName()));
     if (index == null) {
       return null;
     }
-    List<String> sortPaths = new ArrayList<>();
     String paths = index.getOptions().get(SORT_PATHS_OPTION);
-    if (paths != null && !paths.isBlank()) {
-      Arrays.stream(paths.split(",")).map(String::trim).forEach(sortPaths::add);
+    if (paths == null || paths.isBlank()) {
+      return List.of();
     }
-    // a path index adds one sort path to the table, after the creation of the collection
-    for (var pathIndex : table.getIndexes().values()) {
-      String path = pathIndex.getOptions().get(PATH_OPTION);
-      if (pathIndex != index
-          && path != null
-          && !path.isBlank()
-          && "true".equalsIgnoreCase(pathIndex.getOptions().get(SORTABLE_OPTION))
-          && !sortPaths.contains(path.trim())) {
-        sortPaths.add(path.trim());
-      }
+    return Arrays.stream(paths.split(",")).map(String::trim).toList();
+  }
+
+  /** The path indexes of the table that make a path a sort path: path to name of the index. */
+  public static Map<String, CqlIdentifier> pathIndexes(TableMetadata table) {
+    Map<String, CqlIdentifier> pathIndexes = new LinkedHashMap<>();
+    CqlIdentifier documentIndex = indexName(table.getName());
+    table
+        .getIndexes()
+        .forEach(
+            (name, index) -> {
+              String path = index.getOptions().get(PATH_OPTION);
+              if (!name.equals(documentIndex)
+                  && path != null
+                  && !path.isBlank()
+                  && "true".equalsIgnoreCase(index.getOptions().get(SORTABLE_OPTION))) {
+                // two indexes with the same path: the index serves the first one
+                pathIndexes.putIfAbsent(path.trim(), name);
+              }
+            });
+    return pathIndexes;
+  }
+
+  /**
+   * The name this API gives the path index of a path: names of indexes are per keyspace and have
+   * few characters, so the path is in it as a hash.
+   */
+  public static CqlIdentifier pathIndexName(CqlIdentifier table, String path) {
+    try {
+      byte[] hash =
+          MessageDigest.getInstance("SHA-256").digest(path.getBytes(StandardCharsets.UTF_8));
+      return CqlIdentifier.fromInternal(
+          table.asInternal() + "_sort_" + HexFormat.of().formatHex(hash, 0, 8));
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException(e);
     }
-    return List.copyOf(sortPaths);
+  }
+
+  /** Adds a sort path to a collection that has its index; the index builds it in the background. */
+  public static SimpleStatement createPathIndex(
+      CqlIdentifier keyspace, CqlIdentifier table, String path) {
+    return SimpleStatement.newInstance(
+        "CREATE CUSTOM INDEX IF NOT EXISTS %s ON %s.%s (%s) USING '%s' WITH OPTIONS = {'%s': '%s', '%s': 'true'}"
+            .formatted(
+                pathIndexName(table, path).asCql(false),
+                keyspace.asCql(false),
+                table.asCql(false),
+                SuperShreddingMetadata.Identifiers.DOC_JSON.asCql(false),
+                INDEX_CLASS,
+                PATH_OPTION,
+                path.replace("'", "''"),
+                SORTABLE_OPTION));
+  }
+
+  public static SimpleStatement dropIndex(CqlIdentifier keyspace, CqlIdentifier index) {
+    return SimpleStatement.newInstance(
+        "DROP INDEX IF EXISTS %s.%s".formatted(keyspace.asCql(false), index.asCql(false)));
   }
 
   /** The statements that create a collection, in the order to run them. */

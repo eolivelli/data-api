@@ -5,6 +5,7 @@ import static io.stargate.sgv2.jsonapi.util.CqlIdentifierUtil.cqlIdentifierToMes
 
 import com.datastax.oss.driver.api.core.CqlIdentifier;
 import com.datastax.oss.driver.api.core.cql.AsyncResultSet;
+import com.datastax.oss.driver.api.core.cql.SimpleStatement;
 import com.datastax.oss.driver.api.core.metadata.Metadata;
 import com.datastax.oss.driver.api.core.metadata.schema.TableMetadata;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -19,6 +20,7 @@ import io.stargate.sgv2.jsonapi.service.schema.SimilarityFunction;
 import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionSchemaObject;
 import io.stargate.sgv2.jsonapi.service.schema.collections.JsonIndexCollectionSchema;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -32,12 +34,18 @@ import java.util.function.Supplier;
  * <p>Not done yet: the limits on collections and indexes of the database, the comparison of the
  * options with those of an existing collection.
  *
+ * <p>On a collection that exists, with the same other options, the sort paths of the command are
+ * applied: a new path gets a path index, which the index builds in the background, and the path
+ * index of a path that is gone is dropped. The paths the index of the collection was created with
+ * stay: without one of them the command is for a collection with other settings.
+ *
  * @param sortPaths the paths the index can sort on
+ * @param sortPathsGiven whether the command has them: without, an existing collection keeps its own
  * @param definition the operation for a super shredding collection with the same options, used for
  *     the table comment, which has the same form with the backend added
  */
 public record CreateJsonIndexCollectionOperation(
-    List<String> sortPaths, CreateCollectionOperation definition)
+    List<String> sortPaths, boolean sortPathsGiven, CreateCollectionOperation definition)
     implements Operation<CollectionSchemaObject> {
 
   private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
@@ -52,6 +60,7 @@ public record CreateJsonIndexCollectionOperation(
     var table = definition.collectionName();
     var comment = JsonIndexCollectionSchema.commentWithBackend(definition.generateTableComment());
     var delay = Duration.ofMillis(definition.ddlDelayMillis());
+    List<PathIndexChange> pathIndexChanges = new ArrayList<>();
 
     return queryExecutor
         .getDriverMetadata(requestContext)
@@ -72,9 +81,16 @@ public record CreateJsonIndexCollectionOperation(
                         SchemaException.Code.EXISTING_TABLE_NOT_DATA_API_COLLECTION.get(
                             Map.of("tableName", cqlIdentifierToMessageString(table))));
               }
+              if (existing != null) {
+                // read before any change: what the collection has now
+                List<String> documentPaths = JsonIndexCollectionSchema.documentSortPaths(existing);
+                if (sortPathsGiven && documentPaths != null) {
+                  pathIndexChanges.addAll(pathIndexChanges(keyspace, existing, documentPaths));
+                }
+              }
               if (existing != null
                   && (!sameSettings(requestContext, existing, comment)
-                      || !sameSortPaths(existing))) {
+                      || !keepsDocumentSortPaths(existing))) {
                 return Uni.createFrom()
                     .failure(
                         SchemaException.Code.EXISTING_COLLECTION_DIFFERENT_SETTINGS.get(
@@ -94,13 +110,57 @@ public record CreateJsonIndexCollectionOperation(
                     requestContext,
                     JsonIndexCollectionSchema.createIndex(keyspace, table, sortPaths)))
         .flatMap(ignored -> awaitQueryable(requestContext, queryExecutor, keyspace, table))
+        .flatMap(
+            ignored -> {
+              // one after the other: schema changes; the builds are not waited for
+              Uni<AsyncResultSet> changes = Uni.createFrom().nullItem();
+              for (PathIndexChange change : pathIndexChanges) {
+                changes =
+                    changes.flatMap(
+                        done ->
+                            change.drop()
+                                ? queryExecutor.executeDropSchemaChange(
+                                    requestContext, change.statement())
+                                : queryExecutor.executeCreateSchemaChange(
+                                    requestContext, change.statement()));
+              }
+              return changes;
+            })
         .map(ignored -> new SchemaChangeResult(true));
   }
 
-  /** A table without its index is a creation that stopped half way: this one completes it. */
-  private boolean sameSortPaths(TableMetadata existing) {
-    List<String> existingPaths = JsonIndexCollectionSchema.sortPaths(existing);
-    return existingPaths == null || existingPaths.equals(sortPaths);
+  private record PathIndexChange(boolean drop, SimpleStatement statement) {}
+
+  /**
+   * A table without its index is a creation that stopped half way: this one completes it. Without
+   * sort paths in the command the collection keeps its own.
+   */
+  private boolean keepsDocumentSortPaths(TableMetadata existing) {
+    List<String> documentPaths = JsonIndexCollectionSchema.documentSortPaths(existing);
+    return documentPaths == null || !sortPathsGiven || sortPaths.containsAll(documentPaths);
+  }
+
+  /** Drops first: a path index that is not needed any more, then one for each new path. */
+  private List<PathIndexChange> pathIndexChanges(
+      CqlIdentifier keyspace, TableMetadata existing, List<String> documentPaths) {
+    var pathIndexes = JsonIndexCollectionSchema.pathIndexes(existing);
+    List<PathIndexChange> changes = new ArrayList<>();
+    pathIndexes.forEach(
+        (path, index) -> {
+          if (!sortPaths.contains(path)) {
+            changes.add(
+                new PathIndexChange(true, JsonIndexCollectionSchema.dropIndex(keyspace, index)));
+          }
+        });
+    for (String path : sortPaths) {
+      if (!documentPaths.contains(path) && !pathIndexes.containsKey(path)) {
+        changes.add(
+            new PathIndexChange(
+                false,
+                JsonIndexCollectionSchema.createPathIndex(keyspace, existing.getName(), path)));
+      }
+    }
+    return changes;
   }
 
   /** Whether the collection that exists has the options of this command. */
