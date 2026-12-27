@@ -40,6 +40,8 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Finds documents of a collection of the JSON index backend: the filter goes to the index in an
@@ -73,6 +75,8 @@ public record JsonIndexFindOperation(
     boolean sortInIndex,
     boolean sortTiesById)
     implements CollectionReadOperation, CollectionDocumentFinder {
+
+  private static final Logger LOGGER = LoggerFactory.getLogger(JsonIndexFindOperation.class);
 
   public static JsonIndexFindOperation unsorted(
       CommandContext<CollectionSchemaObject> commandContext,
@@ -271,9 +275,13 @@ public record JsonIndexFindOperation(
                       commandContext.jsonProcessingMetricsReporter()))
           .map(found -> new FindResponse(found.docs(), null))
           // a path index that is building, or dropped since the schema was read: sort in memory
-          .onFailure(
+          .onFailure(JsonIndexFindOperation::sortsInMemoryInstead)
+          .invoke(
               failure ->
-                  JsonIndexRetries.isBuilding(failure) || JsonIndexRetries.isNotSortPath(failure))
+                  LOGGER.debug(
+                      "Sort in the JSON index refused, sorting in memory: {}",
+                      failure.getMessage()))
+          .onFailure(JsonIndexFindOperation::sortsInMemoryInstead)
           .recoverWithUni(
               () ->
                   findInMemory(
@@ -287,6 +295,10 @@ public record JsonIndexFindOperation(
 
     return findInMemory(
         requestContext, queryExecutor, pageState, columns, ids, translation.filter());
+  }
+
+  private static boolean sortsInMemoryInstead(Throwable failure) {
+    return JsonIndexRetries.isBuilding(failure) || JsonIndexRetries.isNotSortPath(failure);
   }
 
   /** The read that does not sort in the index: unsorted, or sorted in memory. */
