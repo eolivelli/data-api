@@ -19,6 +19,7 @@ import io.stargate.sgv2.jsonapi.service.schema.EmbeddingSourceModel;
 import io.stargate.sgv2.jsonapi.service.schema.SimilarityFunction;
 import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionSchemaObject;
 import io.stargate.sgv2.jsonapi.service.schema.collections.JsonIndexCollectionSchema;
+import io.stargate.sgv2.jsonapi.service.schema.collections.spec.SuperShreddingTablePredicate;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -34,8 +35,8 @@ import java.util.function.Supplier;
  * <p>The {@code indexing} of the collection goes to the index as its indexed or excluded paths; it
  * is fixed at creation.
  *
- * <p>Not done yet: the limits on collections and indexes of the database, the comparison of the
- * options with those of an existing collection.
+ * <p>The limit on the collections of the database applies. The one on its indexes does not: a
+ * collection has one index, and the database refuses the tables with an index beyond its own limit.
  *
  * <p>On a collection that exists, with the same other options, the sort paths of the command are
  * applied: a new path gets a path index, which the index builds in the background, and the path
@@ -52,6 +53,8 @@ public record CreateJsonIndexCollectionOperation(
     implements Operation<CollectionSchemaObject> {
 
   private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+  private static final SuperShreddingTablePredicate SUPER_SHREDDING =
+      new SuperShreddingTablePredicate();
   private static final Duration PROBE_INTERVAL = Duration.ofMillis(50);
   private static final Duration PROBE_TIMEOUT = Duration.ofSeconds(30);
 
@@ -84,6 +87,30 @@ public record CreateJsonIndexCollectionOperation(
                     .failure(
                         SchemaException.Code.EXISTING_TABLE_NOT_DATA_API_COLLECTION.get(
                             Map.of("tableName", cqlIdentifierToMessageString(table))));
+              }
+              if (existing == null) {
+                // the limit is for the database, whatever the backend of its collections
+                long collections =
+                    keyspaces.values().stream()
+                        .flatMap(each -> each.getTables().values().stream())
+                        .filter(
+                            each ->
+                                JsonIndexCollectionSchema.isCollection(each)
+                                    || SUPER_SHREDDING.test(each))
+                        .count();
+                int maxCollections = definition.dbLimitsConfig().maxCollections();
+                if (collections >= maxCollections) {
+                  return Uni.createFrom()
+                      .failure(
+                          SchemaException.Code.TOO_MANY_COLLECTIONS.get(
+                              Map.of(
+                                  "table",
+                                  cqlIdentifierToMessageString(table),
+                                  "collectionCount",
+                                  String.valueOf(collections),
+                                  "collectionMaxCount",
+                                  String.valueOf(maxCollections))));
+                }
               }
               if (existing != null) {
                 // read before any change: what the collection has now
