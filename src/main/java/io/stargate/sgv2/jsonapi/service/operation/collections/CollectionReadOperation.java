@@ -414,8 +414,13 @@ public interface CollectionReadOperation extends CollectionOperation {
         .onFailure()
         .transform(
             failure ->
-                DatabaseException.Code.COUNT_READ_FAILED.get(
-                    Map.of("errorMessage", failure.toString())));
+                // a query the JSON index refuses as too expensive keeps its own error
+                failure instanceof RequestException refused
+                        && refused.code.equals(
+                            RequestException.Code.JSON_INDEX_QUERY_TOO_EXPENSIVE.name())
+                    ? failure
+                    : DatabaseException.Code.COUNT_READ_FAILED.get(
+                        Map.of("errorMessage", failure.toString())));
   }
 
   /** Default implementation to run count query and parse the result set */
