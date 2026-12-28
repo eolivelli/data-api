@@ -295,6 +295,31 @@ public class DefaultDriverExceptionHandlerTest {
                 "Invalid CQL",
                 null)),
         new TestArguments(
+            new InvalidQueryException(
+                mockNode("node1"),
+                "The query of the JSON index docs_index is too expensive: a page of its sort needs"
+                    + " more than json_index.search_merge_space (67108864 bytes): use a lower"
+                    + " LIMIT or a smaller page"),
+            new Assertions(
+                RequestException.Code.JSON_INDEX_QUERY_TOO_EXPENSIVE,
+                false,
+                false,
+                false,
+                "a page of its sort needs more than json_index.search_merge_space (67108864"
+                    + " bytes): use a lower LIMIT or a smaller page",
+                null)),
+        new TestArguments(
+            new InvalidQueryException(
+                mockNode("node1"),
+                "The expression of the JSON index docs_index is not valid: no operator $foo"),
+            new Assertions(
+                FilterException.Code.FILTER_INVALID_EXPRESSION,
+                false,
+                false,
+                false,
+                "no operator $foo",
+                null)),
+        new TestArguments(
             new SyntaxError(mockNode("node1"), "Syntax Error CQL"),
             new Assertions(
                 DatabaseException.Code.UNSUPPORTED_DATABASE_QUERY,

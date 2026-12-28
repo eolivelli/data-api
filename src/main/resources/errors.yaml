@@ -209,6 +209,14 @@ request-errors:
       Resend 'createCollection' with only valid fields.
 
   - scope:
+    code: JSON_INDEX_QUERY_TOO_EXPENSIVE
+    title: The command is too expensive for the JSON index
+    body: |-
+      The command is too expensive for the JSON index of the collection: ${message}.
+
+      The command was not run. Resend it with a more selective filter, or a lower limit.
+
+  - scope:
     code: REQUEST_NOT_JSON
     title: Request not valid JSON
     body: |-

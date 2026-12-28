@@ -14,6 +14,7 @@ import io.stargate.sgv2.jsonapi.exception.APISecurityException;
 import io.stargate.sgv2.jsonapi.exception.DatabaseException;
 import io.stargate.sgv2.jsonapi.exception.DocumentException;
 import io.stargate.sgv2.jsonapi.exception.FilterException;
+import io.stargate.sgv2.jsonapi.exception.RequestException;
 import io.stargate.sgv2.jsonapi.service.schema.SchemaObject;
 import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionBackend;
 import io.stargate.sgv2.jsonapi.service.schema.collections.CollectionSchemaObject;
@@ -261,6 +262,12 @@ public class DefaultDriverExceptionHandler<SchemaT extends SchemaObject>
     }
     if (message.startsWith(JSON_INDEX_EXPRESSION_REFUSED)) {
       return FilterException.Code.FILTER_INVALID_EXPRESSION.get(
+          Map.of("message", jsonIndexReason(message)));
+    }
+    if (message.startsWith(JSON_INDEX_QUERY_TOO_EXPENSIVE)
+        && message.contains(JSON_INDEX_TOO_EXPENSIVE)) {
+      // the query is refused for its own cost: nothing to retry, and no other way to run it
+      return RequestException.Code.JSON_INDEX_QUERY_TOO_EXPENSIVE.get(
           Map.of("message", jsonIndexReason(message)));
     }
     return DatabaseException.Code.INVALID_DATABASE_QUERY.get(
@@ -604,6 +611,8 @@ public class DefaultDriverExceptionHandler<SchemaT extends SchemaObject>
   // Messages of the index start with these, then its name, a colon and the reason.
   private static final String JSON_INDEX_DOCUMENT_REFUSED = "Invalid document for the JSON index ";
   private static final String JSON_INDEX_EXPRESSION_REFUSED = "The expression of the JSON index ";
+  private static final String JSON_INDEX_QUERY_TOO_EXPENSIVE = "The query of the JSON index ";
+  private static final String JSON_INDEX_TOO_EXPENSIVE = " is too expensive: ";
 
   private static String jsonIndexReason(String message) {
     int colon = message.indexOf(": ");
