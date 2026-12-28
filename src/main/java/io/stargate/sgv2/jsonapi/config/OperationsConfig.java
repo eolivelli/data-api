@@ -194,6 +194,11 @@ public interface OperationsConfig {
    * Whether a sort on a JSON index collection runs in the index when every path of the sort is a
    * sort path of the collection (or <code>_id</code>). Otherwise, and when <code>false</code>, the
    * sort runs in memory. Default is <code>true</code>.
+   *
+   * <p>Known differences of the sort in the index from the sort in memory, accepted for the first
+   * version: objects and arrays as sort values are ties, not ordered by their content; among
+   * documents with equal sort values, ids of different types come in the order the index has for
+   * them; a sort with skip plus limit over 10,000 runs in memory.
    */
   @WithDefault("true")
   boolean jsonIndexSortInIndex();
