@@ -116,6 +116,28 @@ public class JsonIndexRetriesTest {
   }
 
   @Test
+  public void sortWithTooManyUndecidedDocumentsIsRecognised() {
+    String beginning = "The query of the JSON index docs_index is too expensive: ";
+    assertThat(
+            JsonIndexRetries.isSortWithTooManyUndecided(
+                new IllegalArgumentException(
+                    beginning
+                        + "its filter matches or not by values that the index does not have in"
+                        + " full, such as long strings, and a page of its sort may read"
+                        + " json_index.max_rejected_candidates (10000 on the coordinator) rows"
+                        + " for them: add a selective condition that the index can decide")))
+        .isTrue();
+    assertThat(
+            JsonIndexRetries.isSortWithTooManyUndecided(
+                new IllegalArgumentException(
+                    beginning
+                        + "a page of its sort needs more than json_index.search_merge_space"
+                        + " (67108864 bytes on the coordinator): use a lower LIMIT or skip, or a"
+                        + " smaller page")))
+        .isFalse();
+  }
+
+  @Test
   public void overloadedNodeIsRetried() {
     assertThat(JsonIndexRetries.isRetryable(new OverloadedException(null, "too many counts")))
         .isTrue();

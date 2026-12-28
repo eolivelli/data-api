@@ -33,6 +33,9 @@ final class JsonIndexRetries {
 
   static final String NOT_A_SORT_PATH = "Not a sort path of the table";
 
+  /** In the reason of a query that is too expensive: the setting that bounds undecided rows. */
+  static final String MAX_REJECTED_CANDIDATES = "json_index.max_rejected_candidates";
+
   static final Duration FIRST_BACK_OFF = Duration.ofMillis(100);
   static final Duration MAX_BACK_OFF = Duration.ofSeconds(1);
   static final Duration EXPIRE_IN = Duration.ofSeconds(10);
@@ -79,12 +82,25 @@ final class JsonIndexRetries {
    * was dropped, and the schema this API has is older.
    */
   static boolean isNotSortPath(Throwable failure) {
+    return textOf(failure).contains(NOT_A_SORT_PATH);
+  }
+
+  /**
+   * Whether the index refused a sort as too expensive because of the documents it cannot decide on
+   * (the filter is on values it does not have in full, such as long strings): the filter alone can
+   * still be answered.
+   */
+  static boolean isSortWithTooManyUndecided(Throwable failure) {
+    return textOf(failure).contains(MAX_REJECTED_CANDIDATES);
+  }
+
+  private static String textOf(Throwable failure) {
     while (failure instanceof CompletionException && failure.getCause() != null) {
       failure = failure.getCause();
     }
     String text =
         failure instanceof APIException apiFailure ? apiFailure.body : failure.getMessage();
-    return text != null && text.contains(NOT_A_SORT_PATH);
+    return text == null ? "" : text;
   }
 
   /**

@@ -274,7 +274,8 @@ public record JsonIndexFindOperation(
                       commandContext.commandName(),
                       commandContext.jsonProcessingMetricsReporter()))
           .map(found -> new FindResponse(found.docs(), null))
-          // a path index that is building, or dropped since the schema was read: sort in memory
+          // a path index that is building, or dropped since the schema was read, or a filter the
+          // index cannot decide for too many documents: sort in memory
           .onFailure(JsonIndexFindOperation::sortsInMemoryInstead)
           .invoke(
               failure ->
@@ -298,7 +299,9 @@ public record JsonIndexFindOperation(
   }
 
   private static boolean sortsInMemoryInstead(Throwable failure) {
-    return JsonIndexRetries.isBuilding(failure) || JsonIndexRetries.isNotSortPath(failure);
+    return JsonIndexRetries.isBuilding(failure)
+        || JsonIndexRetries.isNotSortPath(failure)
+        || JsonIndexRetries.isSortWithTooManyUndecided(failure);
   }
 
   /** The read that does not sort in the index: unsorted, or sorted in memory. */
