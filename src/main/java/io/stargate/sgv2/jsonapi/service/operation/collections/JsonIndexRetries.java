@@ -17,7 +17,9 @@ import java.util.regex.Pattern;
  * moment: it is being built ({@code INDEX_BUILD_IN_PROGRESS}, after a node restart for example) or
  * it has too many reads waiting ({@code INDEX_OVERLOADED}). The other failures are not retried.
  *
- * <p>The reason of a read failure is only known with protocol V5.
+ * <p>The reason of a read failure is only known with protocol V5. The driver of this API uses V4
+ * (on V5 it loses the connection on a CAS write timeout), so a read failure has no reasons, is not
+ * retried here and does not make a sort fall back to memory; an overloaded node is still retried.
  */
 final class JsonIndexRetries {
 
