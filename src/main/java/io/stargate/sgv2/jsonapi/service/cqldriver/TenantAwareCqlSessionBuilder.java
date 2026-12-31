@@ -5,7 +5,9 @@ import com.datastax.oss.driver.api.core.config.DriverConfigLoader;
 import com.datastax.oss.driver.api.core.context.DriverContext;
 import com.datastax.oss.driver.api.core.session.ProgrammaticArguments;
 import com.datastax.oss.driver.internal.core.context.DefaultDriverContext;
+import com.datastax.oss.protocol.internal.FrameCodec;
 import com.datastax.oss.protocol.internal.util.collection.NullAllowingImmutableMap;
+import io.netty.buffer.ByteBuf;
 import io.stargate.sgv2.jsonapi.api.request.tenant.Tenant;
 import java.util.Map;
 import java.util.Objects;
@@ -67,6 +69,12 @@ public class TenantAwareCqlSessionBuilder extends CqlSessionBuilder {
         ProgrammaticArguments programmaticArguments) {
       super(configLoader, programmaticArguments);
       this.tenantId = tenantId;
+    }
+
+    /** The frame codec that gives the failed reads of a JSON index their reasons on V4. */
+    @Override
+    protected FrameCodec<ByteBuf> buildFrameCodec() {
+      return new JsonIndexReadFailureFrameCodec(getPrimitiveCodec(), getCompressor());
     }
 
     /**
