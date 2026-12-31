@@ -460,25 +460,7 @@ public class DefaultDriverExceptionHandler<SchemaT extends SchemaObject>
   private String readFailureReason(int code) {
     if (schemaObject instanceof CollectionSchemaObject collection
         && collection.backend() == CollectionBackend.JSON_INDEX) {
-      switch (code) {
-        case 6:
-          return "INDEX_NOT_AVAILABLE";
-        case 501:
-          return "UNKNOWN_TABLE"; // the table was dropped while the read ran
-        case 503:
-          return "INDEX_BUILD_IN_PROGRESS";
-        case 505:
-          return "INDEX_OVERLOADED";
-        case 506:
-          return "INDEX_RESULT_TOO_LARGE";
-        case 507:
-          return "INDEX_RANGE_INCOMPLETE";
-        default:
-          // a code this API has no name for: keep the number, to tell the reasons apart
-          if (code != 0 && RequestFailureReason.fromCode(code) == RequestFailureReason.UNKNOWN) {
-            return "UNKNOWN_" + code;
-          }
-      }
+      return JsonIndexFailureReasons.nameOf(code);
     }
     return RequestFailureReason.fromCode(code).name();
   }

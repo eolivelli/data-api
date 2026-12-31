@@ -4,6 +4,7 @@ import com.datastax.oss.driver.api.core.servererrors.ReadFailureException;
 import io.smallrye.mutiny.Uni;
 import io.stargate.sgv2.jsonapi.exception.APIException;
 import io.stargate.sgv2.jsonapi.exception.DatabaseException;
+import io.stargate.sgv2.jsonapi.service.cqldriver.executor.JsonIndexFailureReasons;
 import io.stargate.sgv2.jsonapi.service.cqldriver.executor.OverloadRetries;
 import java.time.Duration;
 import java.util.Arrays;
@@ -22,9 +23,9 @@ import java.util.regex.Pattern;
  */
 final class JsonIndexRetries {
 
-  static final int INDEX_NOT_AVAILABLE = 6;
-  static final int INDEX_BUILD_IN_PROGRESS = 503;
-  static final int INDEX_OVERLOADED = 505;
+  static final int INDEX_NOT_AVAILABLE = JsonIndexFailureReasons.INDEX_NOT_AVAILABLE;
+  static final int INDEX_BUILD_IN_PROGRESS = JsonIndexFailureReasons.INDEX_BUILD_IN_PROGRESS;
+  static final int INDEX_OVERLOADED = JsonIndexFailureReasons.INDEX_OVERLOADED;
 
   private static final Set<Integer> RETRYABLE = Set.of(INDEX_BUILD_IN_PROGRESS, INDEX_OVERLOADED);
   private static final Set<String> RETRYABLE_NAMES =

@@ -12,6 +12,7 @@ import com.datastax.oss.protocol.internal.ProtocolV5ClientCodecs;
 import com.datastax.oss.protocol.internal.ProtocolV6ClientCodecs;
 import com.datastax.oss.protocol.internal.response.error.ReadFailure;
 import io.netty.buffer.ByteBuf;
+import io.stargate.sgv2.jsonapi.service.cqldriver.executor.JsonIndexFailureReasons;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.LinkedHashMap;
@@ -28,7 +29,7 @@ import org.slf4j.LoggerFactory;
  * <p>Only a read that the node marks with its warning {@code The read of the JSON index <name>
  * failed: ...} is touched, so the reads of other tables are as before. The text is the one of the
  * database, {@code Operation failed - received <R> responses and <F> failures: <REASON> from
- * /<address>:<port>, ...}; the codes are those of the database of the JSON index.
+ * /<address>:<port>, ...}; the codes are those of {@link JsonIndexFailureReasons}.
  */
 public class JsonIndexReadFailureFrameCodec extends FrameCodec<ByteBuf> {
 
@@ -39,25 +40,6 @@ public class JsonIndexReadFailureFrameCodec extends FrameCodec<ByteBuf> {
 
   private static final Pattern REASON_OF_REPLICA =
       Pattern.compile("([A-Z][A-Z0-9_]*) from [^/,\\s]*/([0-9a-fA-F:.\\[\\]]+)");
-
-  /** The reasons a read of a JSON index can fail for, with their codes in the database. */
-  private static final Map<String, Integer> CODES =
-      Map.ofEntries(
-          Map.entry("READ_TOO_MANY_TOMBSTONES", 1),
-          Map.entry("TIMEOUT", 2),
-          Map.entry("INCOMPATIBLE_SCHEMA", 3),
-          Map.entry("READ_SIZE", 4),
-          Map.entry("NODE_DOWN", 5),
-          Map.entry("INDEX_NOT_AVAILABLE", 6),
-          Map.entry("READ_TOO_MANY_INDEXES", 7),
-          Map.entry("UNKNOWN_COLUMN", 500),
-          Map.entry("UNKNOWN_TABLE", 501),
-          Map.entry("REMOTE_STORAGE_FAILURE", 502),
-          Map.entry("INDEX_BUILD_IN_PROGRESS", 503),
-          Map.entry("FEATURE_NEEDS_INDEX_REBUILD", 504),
-          Map.entry("INDEX_OVERLOADED", 505),
-          Map.entry("INDEX_RESULT_TOO_LARGE", 506),
-          Map.entry("INDEX_RANGE_INCOMPLETE", 507));
 
   public JsonIndexReadFailureFrameCodec(
       PrimitiveCodec<ByteBuf> primitiveCodec, Compressor<ByteBuf> compressor) {
@@ -125,7 +107,7 @@ public class JsonIndexReadFailureFrameCodec extends FrameCodec<ByteBuf> {
     while (matcher.find()) {
       InetAddress address = addressOf(matcher.group(2));
       if (address != null) {
-        reasons.put(address, CODES.getOrDefault(matcher.group(1), 0));
+        reasons.put(address, JsonIndexFailureReasons.codeOf(matcher.group(1)));
       }
     }
     return reasons;
