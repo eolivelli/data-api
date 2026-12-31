@@ -349,6 +349,9 @@ public class DefaultDriverExceptionHandlerTest {
                 "Error during truncate: Truncate Error",
                 null)),
         new TestArguments(
+            new OverloadedException(mockNode("node1"), "Too many writes in progress"),
+            Assertions.of(DatabaseException.Code.OVERLOADED_DATABASE)),
+        new TestArguments(
             new UnavailableException(mockNode("node1"), ConsistencyLevel.QUORUM, 2, 1),
             new Assertions(
                 DatabaseException.Code.UNAVAILABLE_DATABASE,

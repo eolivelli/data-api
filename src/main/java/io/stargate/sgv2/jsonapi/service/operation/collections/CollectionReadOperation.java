@@ -15,6 +15,7 @@ import io.stargate.sgv2.jsonapi.api.request.RequestContext;
 import io.stargate.sgv2.jsonapi.api.request.tenant.Tenant;
 import io.stargate.sgv2.jsonapi.exception.*;
 import io.stargate.sgv2.jsonapi.metrics.JsonProcessingMetricsReporter;
+import io.stargate.sgv2.jsonapi.service.cqldriver.executor.OverloadRetries;
 import io.stargate.sgv2.jsonapi.service.cqldriver.executor.QueryExecutor;
 import io.stargate.sgv2.jsonapi.service.projection.DocumentProjector;
 import io.stargate.sgv2.jsonapi.service.shredding.collections.DocumentId;
@@ -414,10 +415,12 @@ public interface CollectionReadOperation extends CollectionOperation {
         .onFailure()
         .transform(
             failure ->
-                // a query the JSON index refuses as too expensive keeps its own error
-                failure instanceof RequestException refused
-                        && refused.code.equals(
-                            RequestException.Code.JSON_INDEX_QUERY_TOO_EXPENSIVE.name())
+                // a query the JSON index refuses as too expensive keeps its own error, and so
+                // does the refusal of an overloaded database, which the caller retries
+                (failure instanceof RequestException refused
+                            && refused.code.equals(
+                                RequestException.Code.JSON_INDEX_QUERY_TOO_EXPENSIVE.name()))
+                        || OverloadRetries.isOverloaded(failure)
                     ? failure
                     : DatabaseException.Code.COUNT_READ_FAILED.get(
                         Map.of("errorMessage", failure.toString())));

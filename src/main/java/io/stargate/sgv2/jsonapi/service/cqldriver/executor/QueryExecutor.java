@@ -212,7 +212,7 @@ public class QueryExecutor {
             .setConsistencyLevel(operationsConfig.queriesConfig().consistency().writes())
             .setSerialConsistencyLevel(operationsConfig.queriesConfig().serialConsistency());
 
-    return executeAsync(requestContext, stmtToExec);
+    return OverloadRetries.retrying(() -> executeAsync(requestContext, stmtToExec));
   }
 
   /**

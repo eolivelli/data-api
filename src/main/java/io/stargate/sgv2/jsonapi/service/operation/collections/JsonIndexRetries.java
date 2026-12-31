@@ -1,10 +1,10 @@
 package io.stargate.sgv2.jsonapi.service.operation.collections;
 
-import com.datastax.oss.driver.api.core.servererrors.OverloadedException;
 import com.datastax.oss.driver.api.core.servererrors.ReadFailureException;
 import io.smallrye.mutiny.Uni;
 import io.stargate.sgv2.jsonapi.exception.APIException;
 import io.stargate.sgv2.jsonapi.exception.DatabaseException;
+import io.stargate.sgv2.jsonapi.service.cqldriver.executor.OverloadRetries;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Set;
@@ -17,9 +17,8 @@ import java.util.regex.Pattern;
  * moment: it is being built ({@code INDEX_BUILD_IN_PROGRESS}, after a node restart for example) or
  * it has too many reads waiting ({@code INDEX_OVERLOADED}). The other failures are not retried.
  *
- * <p>The reason of a read failure is only known with protocol V5. The driver of this API uses V4
- * (on V5 it loses the connection on a CAS write timeout), so a read failure has no reasons, is not
- * retried here and does not make a sort fall back to memory; an overloaded node is still retried.
+ * <p>The driver of this API uses protocol V4, whose read failure has no reasons: {@code
+ * JsonIndexReadFailureFrameCodec} reads them from the text of the error.
  */
 final class JsonIndexRetries {
 
@@ -113,15 +112,8 @@ final class JsonIndexRetries {
    * {@code DefaultDriverExceptionHandler} names them for a JSON index collection.
    */
   static boolean isRetryable(Throwable failure) {
-    return isOverloaded(failure) || allReasonsIn(failure, RETRYABLE, RETRYABLE_NAMES);
-  }
-
-  /** Whether the node refused the statement because it has too many running, counts for example. */
-  private static boolean isOverloaded(Throwable failure) {
-    while (failure instanceof CompletionException && failure.getCause() != null) {
-      failure = failure.getCause();
-    }
-    return failure instanceof OverloadedException;
+    return OverloadRetries.isOverloaded(failure)
+        || allReasonsIn(failure, RETRYABLE, RETRYABLE_NAMES);
   }
 
   private static boolean allReasonsIn(Throwable failure, Set<Integer> codes, Set<String> names) {

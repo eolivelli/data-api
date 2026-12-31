@@ -393,6 +393,11 @@ public class DefaultDriverExceptionHandler<SchemaT extends SchemaObject>
    * @return
    */
   @Override
+  public RuntimeException handle(OverloadedException exception) {
+    return DatabaseException.Code.OVERLOADED_DATABASE.get(errVars(schemaObject, exception));
+  }
+
+  @Override
   public RuntimeException handle(UnavailableException exception) {
     return DatabaseException.Code.UNAVAILABLE_DATABASE.get(
         errVars(

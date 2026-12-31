@@ -2685,6 +2685,19 @@ server-errors:
       ${SNIPPET.RETRY}
 
   - scope: DATABASE
+    code: OVERLOADED_DATABASE
+    title: The database is overloaded
+    body: |-
+      The Data API submitted a query to the database, but the database refused to start processing it because it has too much work in progress.
+
+      The query was not run.
+
+      The command used the keyspace and table or collection: ${keyspace}.${table}.
+      The database error: ${errorMessage}.
+
+      Retry the request later, or send fewer requests at the same time.
+
+  - scope: DATABASE
     code: UNAVAILABLE_DATABASE
     title: The database is unavailable
     body: |-
